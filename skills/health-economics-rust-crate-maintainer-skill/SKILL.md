@@ -38,7 +38,7 @@ make ci                                   # = bin/ci: fmt --check, bin/check-spe
 bin/test                                  # cargo test --all-targets --all-features + --doc
 bin/check-spec-coverage                   # every spec has src module, lib.rs pub mod, and appears in README/llms/skill indexes
 make test-coverage                        # cargo-llvm-cov; the gate is 100% line/function/region
-make ci-minimum-supported-rust-version    # MSRV 1.98
+make ci-minimum-supported-rust-version    # MSRV 1.99
 make test-benchmarks
 cargo package --locked                    # packaging check (just package)
 ```
