@@ -172,4 +172,16 @@ PY
 if [[ "${failed}" != 0 ]]; then
   exit "${failed}"
 fi
-echo "spec coverage: ${count} topics are implemented and indexed"
+
+# 4. Enforce Rule 11 of spec/post-quantum-cryptography/index.md ("An inventory
+#    that cannot go stale"): verify that no unexpected cryptographic crate has
+#    entered the runtime dependency tree.
+runtime_deps="$(cargo tree --edges normal --prefix none --offline 2>/dev/null || cargo tree --edges normal --prefix none)"
+unexpected_crypto="$(printf '%s\n' "${runtime_deps}" | awk '{print $1}' | grep -E '^(ring|rustls|openssl|openssl-sys|native-tls|ml-kem|ml-dsa|oqs|libcrux(-.*)?)$' || true)"
+if [[ -n "${unexpected_crypto}" ]]; then
+  echo "unexpected cryptographic crate(s) in runtime dependency tree (see spec/post-quantum-cryptography/index.md Rule 11):" >&2
+  printf '%s\n' "${unexpected_crypto}" >&2
+  exit 1
+fi
+
+echo "spec coverage: ${count} topics are implemented and indexed; cryptographic inventory verified"

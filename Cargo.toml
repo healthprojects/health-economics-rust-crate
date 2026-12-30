@@ -1,6 +1,6 @@
 [package]
 name = "health-economics"
-version = "1.0.4"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.99"
 authors = ["Joel Parker Henderson <joel@joelparkerhenderson.com>"]
@@ -8,7 +8,7 @@ description = "Health economics models, structs, calculations, and examples."
 readme = "README.md"
 repository = "https://github.com/healthprojects/health-economics-rust-crate/"
 documentation = "https://docs.rs/health-economics"
-license = "MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-NC-SA-4.0"
+license = "MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0"
 keywords = ["health", "economics", "statistics", "analytics", "medical"]
 categories = ["science", "data-structures", "finance"]
 include = [
@@ -34,9 +34,6 @@ include = [
     "docs/workshop.md",
     "docs/video-tutorial-outline.md",
     "docs/SUMMARY.md",
-    "docs/audits/security-checklist.md",
-    "docs/audits/mistral-medium-3-5-high/disposition.md",
-    "docs/audits/mistral-medium-3-5-high/task-status.md",
     "benches/**/*",
     "book.toml",
     "examples/**/*",
@@ -65,6 +62,9 @@ include = [
 [dependencies]
 rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }
 rusty-money = "0.5.1"
+
+[dev-dependencies]
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 
 [lints.rust]
 missing_docs = "deny"

@@ -5,7 +5,7 @@ description: Use the `health-economics` Rust crate (91 modules of pure calculati
 
 # health-economics-rust-crate-skill: using the `health-economics` crate
 
-`health-economics` (crates.io, version 1.0.x, edition 2024, MSRV 1.99) is a
+`health-economics` (crates.io, version 1.1.x, edition 2024, MSRV 1.99) is a
 library of pure functions, one module per metric topic, mirroring the upstream
 [Health Economics Metrics](https://github.com/healthprojects/health-economics-metrics)
 project. Almost everything is `f64` in and `f64` or `Option<f64>` out.
@@ -18,7 +18,7 @@ analysis) is a seeded deterministic generator, so results reproduce.
 
 ```toml
 [dependencies]
-health-economics = "1"
+health-economics = "1.1"
 ```
 
 ## The canonical chain

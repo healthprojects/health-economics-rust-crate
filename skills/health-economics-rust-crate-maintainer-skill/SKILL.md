@@ -22,10 +22,11 @@ spec, fix the file or change the spec on purpose in the same commit.
 | `bin/` | `ci`, `test`, `check-spec-coverage`, `make-ci-minimum-supported-rust-version`, `test-benchmarks`, `test-coverage` |
 | `health-economics-skill/SKILL.md` | module-picker table, must list every module |
 | `llms.txt`, `llms.json` | AI-discovery files |
-| `docs/` | tutorials, `adr/` (f64, rusty-money, pedantic lints), architecture, `audits/`, mdBook (`book.toml`, `docs/SUMMARY.md`) |
+| `docs/` | tutorials, `adr/` (f64, rusty-money, pedantic lints), architecture, mdBook (`book.toml`, `docs/SUMMARY.md`) |
 | `.github/workflows/` | `ci.yml`, `quality.yml` (MSRV, nightly, WASM, `cargo audit`, `cargo deny`), `mutation.yml`, `pages.yml` |
 
-Dependencies: `rusty-money` and `rust_decimal` only. Adding another, changing
+Runtime dependencies: `rusty-money` and `rust_decimal` only (`criterion` 0.8
+is a benchmark-only dev-dependency). Adding another, changing
 the `license` expression or the repo URL (keep `Cargo.toml`, `CITATION.cff`,
 `README.md` in agreement), or building a `*.github.io` site needs the user's
 approval first.
@@ -82,7 +83,7 @@ Clean worktree on `main`; update `CHANGELOG.md`, `Cargo.toml`, `Cargo.lock`,
 (including `CITATION.cff` and `LICENSES/*/index.md`); create an annotated
 `vX.Y.Z` tag; `cargo publish --locked` only from the reviewed tag; push commit
 and tag, write GitHub release notes from the changelog, verify docs.rs and
-crates.io. Current version 1.0.4. Publishing and pushing are irreversible
+crates.io. Current version 1.1.0. Publishing and pushing are irreversible
 external actions and need explicit maintainer authorization. Security reports
 follow `SECURITY.md`.
 
@@ -91,6 +92,6 @@ follow `SECURITY.md`.
 - Hard-coded counts (91 modules) in README, llms files and skills must move
   together when a module is added.
 - Several sessions may share the checkout; `git status -sb` first, and keep
-  `Cargo.lock` and `docs/audits/` noise out of unrelated commits.
+  unrelated `Cargo.lock` noise out of focused commits.
 - Under the `kache` test runner `bin/ci` unsets the runner env var; do not
   remove that guard.

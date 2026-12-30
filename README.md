@@ -7,9 +7,9 @@
 [![GitHub stars](https://img.shields.io/github/stars/healthprojects/health-economics-rust-crate.svg?style=flat)](https://github.com/healthprojects/health-economics-rust-crate/stargazers)
 [![contributors](https://img.shields.io/github/contributors/healthprojects/health-economics-rust-crate.svg)](https://github.com/healthprojects/health-economics-rust-crate/graphs/contributors)
 [![CI](https://github.com/healthprojects/health-economics-rust-crate/actions/workflows/ci.yml/badge.svg)](https://github.com/healthprojects/health-economics-rust-crate/actions/workflows/ci.yml)
-[![coverage](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)](docs/audits/code-audit-2026-11-19.md)
+[![coverage](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)](docs/project-metrics.md)
 [![MSRV](https://img.shields.io/badge/MSRV-1.99-blue.svg)](Cargo.toml)
-[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0%20OR%20BSD--3--Clause%20OR%20GPL--2.0--only%20OR%20GPL--3.0--only%20OR%20OGL--UK--3.0%20OR%20CC--BY--NC--SA--4.0-blue.svg)](LICENSE.md)
+[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0%20OR%20BSD--3--Clause%20OR%20GPL--2.0--only%20OR%20GPL--3.0--only%20OR%20OGL--UK--3.0%20OR%20CC--BY--SA--4.0-blue.svg)](LICENSE.md)
 
 Health economics models, structs, calculations, and examples — 91 modules
 covering the metrics of health technology assessment, healthcare operations,
@@ -34,7 +34,7 @@ Add the dependency to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-health-economics = "1"
+health-economics = "1.1"
 ```
 
 ## Quickstart
@@ -214,7 +214,7 @@ See [`CITATION.cff`](CITATION.cff) for citation metadata.
 ## License
 
 Any of MIT, Apache-2.0, BSD-3-Clause, GPL-2.0-only, GPL-3.0-only,
-OGL-UK-3.0, or CC-BY-NC-SA-4.0, at your option — or contact us for custom license options. See
+OGL-UK-3.0, or CC-BY-SA-4.0, at your option — or contact us for custom license options. See
 [`LICENSE.md`](LICENSE.md).
 
 ## Tracking

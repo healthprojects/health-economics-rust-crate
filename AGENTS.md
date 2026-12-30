@@ -32,8 +32,8 @@ type directly (never wrapped in a local alias — use
 signatures) for exact-decimal currency arithmetic, because summing or
 allocating money in binary floating point is a real correctness bug class
 (see those modules' rustdoc). `rusty-money` and its `rust_decimal` dependency
-are this crate's only dependencies — do not add another one without asking
-first.
+are this crate's only runtime dependencies (`criterion` is a benchmark-only
+dev-dependency) — do not add another dependency without asking first.
 
 ## Build, test, lint
 
@@ -122,7 +122,7 @@ touches only the module's rustdoc and doesn't require touching `spec/`.
 
 ## Things not to do without asking first
 
-- Add a dependency beyond `rusty-money`/`rust_decimal` (already added
+- Add a runtime dependency beyond `rusty-money`/`rust_decimal` (already added
   deliberately for the three `Money`-based modules; anything further needs
   its own justification).
 - Change the `license` field in `Cargo.toml` or add a new license option.

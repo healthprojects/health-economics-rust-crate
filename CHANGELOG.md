@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
 ### Added
 
 - `referral_to_treatment::incomplete_pathway_performance_percent` for the
@@ -16,6 +18,12 @@ All notable changes to this project are documented here. The format follows
 - Complete associated-function/method entries and full tuple-bearing
   signatures in `llms.json`, enforced by `bin/check-spec-coverage`, along
   with `CITATION.cff` and packaged license verification.
+- Post-quantum cryptography inventory in `SECURITY.md` (citing
+  `spec/post-quantum-cryptography/index.md` and honoring Rule 12), explicit
+  `ring` ban in `deny.toml`, and Rule 11 runtime dependency-tree check in
+  `bin/check-spec-coverage`.
+- Root `tasks.md` consolidating remaining audit and verification priorities
+  (replacing `docs/audits/`).
 
 ### Changed
 
@@ -67,11 +75,20 @@ All notable changes to this project are documented here. The format follows
   `llms.json` to distinguish all `Option::None` causes (zero denominator,
   empty data, invalid domain parameters, and shape mismatch).
 - Upgraded toolchain to Rust 1.101.0 and MSRV to Rust 1.99 (N-2).
+- Updated the Creative Commons license option to `CC-BY-SA-4.0` (replacing
+  the prior non-commercial variant) across `spec/licenses/index.md`,
+  `LICENSES/`, `LICENSE.md`, `Cargo.toml`, `CITATION.cff`, `README.md`,
+  `llms.json`, and project documentation.
+- Migrated `benches/core.rs` to `criterion` `0.8` (dev-dependency only;
+  runtime dependencies remain `rusty-money` and `rust_decimal`).
+- Updated GitHub Actions workflows to `actions/checkout@v7`,
+  `actions/upload-artifact@v7`, `actions/configure-pages@v6`,
+  `actions/deploy-pages@v5`, and `actions/upload-pages-artifact@v5`.
 
 ### Fixed
 
 - Included `LICENSES/**/*` and `CITATION.cff` in `Cargo.toml`'s package
-  allowlist, repaired YAML syntax, version (`1.0.4`), and CFF 1.2 license
+  allowlist, repaired YAML syntax, version (`1.1.0`), and CFF 1.2 license
   representation in `CITATION.cff`, and corrected `RELEASING.md` to package
   from a clean committed state.
 - Fixed tab indentation in `Makefile`'s `help:` target.
@@ -115,6 +132,7 @@ All notable changes to this project are documented here. The format follows
 
 - Updated release metadata and documentation for the 1.0.2 release.
 
-[Unreleased]: https://github.com/healthprojects/health-economics-rust-crate/compare/v1.0.3...HEAD
+[Unreleased]: https://github.com/healthprojects/health-economics-rust-crate/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/healthprojects/health-economics-rust-crate/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/healthprojects/health-economics-rust-crate/releases/tag/v1.0.3
 [1.0.2]: https://github.com/healthprojects/health-economics-rust-crate/releases/tag/v1.0.2

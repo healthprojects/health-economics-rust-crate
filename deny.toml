@@ -22,6 +22,9 @@ wildcards = "deny"
 highlight = "all"
 workspace-default-features = "allow"
 external-default-features = "allow"
+deny = [
+  { name = "ring", reason = "Forbidden by spec/post-quantum-cryptography/index.md: ring lacks post-quantum key exchange and this pure calculation crate must not pull cryptographic crates into its dependency tree." },
+]
 
 [sources]
 unknown-registry = "deny"

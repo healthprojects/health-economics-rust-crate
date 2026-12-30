@@ -4,8 +4,8 @@ message: >-
   If you use this work and you want to cite it,
   then you can use the metadata from this file.
 type: software
-version: 1.0.4
-date-released: '2026-11-21'
+version: 1.1.0
+date-released: '2026-12-30'
 authors:
   - given-names: Joel Parker
     family-names: Henderson
@@ -26,4 +26,4 @@ license:
   - GPL-2.0-only
   - GPL-3.0-only
   - OGL-UK-3.0
-  - CC-BY-NC-SA-4.0
+  - CC-BY-SA-4.0

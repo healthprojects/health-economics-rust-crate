@@ -33,7 +33,7 @@ ci-minimum-supported-rust-version:
 	bin/make-ci-minimum-supported-rust-version
 
 ##
-# make test-benchmarks: run the dependency-free core performance benchmarks.
+# make test-benchmarks: run the Criterion core performance benchmarks.
 ##
 .PHONY: test-benchmarks
 test-benchmarks:

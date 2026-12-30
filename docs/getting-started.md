@@ -4,7 +4,7 @@
 
 ```toml
 [dependencies]
-health-economics = "1"
+health-economics = "1.1"
 ```
 
 Choose a module by the decision you need to make, not merely by the input data

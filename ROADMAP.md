@@ -33,5 +33,6 @@ as a spec and follow the workflow in [`AGENTS.md`](AGENTS.md).
 - Adding dependencies, bindings, analytics, or account-level automation merely
   for future-proofing.
 
-The generated audit under `docs/audits/` is advisory input, not a promise that
-every generic recommendation is applicable to this crate.
+Prioritized follow-up tasks and audit dispositions are tracked in
+[`tasks.md`](tasks.md); generic suggestions are evaluated against this crate's
+spec-driven scope before adoption.
