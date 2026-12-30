@@ -73,6 +73,5 @@ jobs:
           args: >-
             --no-progress
             --exclude-path target
-            --exclude-mail
             './**/*.md'
           fail: true
