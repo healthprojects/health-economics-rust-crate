@@ -17,7 +17,7 @@ the module's rustdoc.
 
 ### `adopt_at_threshold(icer_in_threshold_currency: &Money<'static, iso::Currency>, threshold: &Money<'static, iso::Currency>) -> Result<bool, MoneyError>`
 
-- Formula: `icer_in_threshold_currency.lt(threshold)` — `Ok(true)` (adopt) if the ICER is strictly less than the threshold, `Ok(false)` (reject) otherwise.
+- Formula: `icer_in_threshold_currency.lt(threshold)` — `Ok(true)` (adopt) if the ICER is strictly less than the threshold, `Ok(false)` (reject) otherwise. **Applicable only in the `TradeOff` quadrant (`ΔC > 0, ΔE > 0`)**: because a precomputed ICER drops the signs of `ΔC` and `ΔE`, verify the quadrant (or use sign-safe NMB) whenever incremental cost or effect may be non-positive.
 - Returns `Err(MoneyError::CurrencyMismatch)` iff `icer_in_threshold_currency` and `threshold` are in different currencies (by design: a caller that passes an unconverted ICER is caught, not silently miscompared).
 - Worked example: `adopt_at_threshold(&Money::from_major(32_400, iso::GBP), &Money::from_major(34_000, iso::GBP)) == Ok(true)`; the same ICER converted at a market rate instead of PPP gives `Money::from_major(35_550, iso::GBP)`, and `adopt_at_threshold` on that value against the same threshold gives `Ok(false)`
 

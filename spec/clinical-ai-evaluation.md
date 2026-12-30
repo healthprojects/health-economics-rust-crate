@@ -71,9 +71,14 @@ the module's rustdoc.
 
 ### `auroc(positive_scores: &[f64], negative_scores: &[f64]) -> Option<f64>`
 
-- Formula: exact pairwise computation of `P(a random positive scores above a random negative)`, with ties (within a `1e-9` tolerance) counting as 0.5; normalized by `positive_scores.len() * negative_scores.len()`.
+- Formula: exact Mann–Whitney U / Hanley–McNeil computation of
+  `P(a random positive scores above a random negative)`, with exact ties
+  (treating `-0.0` and `+0.0` as equal; no arbitrary absolute tie tolerance)
+  counting as `0.5`, normalized by `positive_scores.len() * negative_scores.len()`.
+  Implemented via an `O((n + m) log(n + m))` sorted rank sweep using
+  `f64::total_cmp` (invariant under strictly positive rescaling).
 - Returns `None` iff `positive_scores` is empty or `negative_scores` is empty.
-- Worked example: `auroc(&[0.9, 0.8], &[0.2, 0.1]) == Some(1.0)`; `auroc(&[0.5, 0.5], &[0.5, 0.5]) == Some(0.5)`
+- Worked example: `auroc(&[0.9, 0.8], &[0.2, 0.1]) == Some(1.0)`; `auroc(&[0.5, 0.5], &[0.5, 0.5]) == Some(0.5)`; `auroc(&[5e-10], &[0.0]) == Some(1.0)`
 
 ## Invariants
 
@@ -88,8 +93,8 @@ the module's rustdoc.
   ≈£3,045 for equivalent inputs.
 - `positive_rate` is the shared denominator inside both `ppv_from_rates` and
   `cost_per_true_case`.
-- `auroc` is threshold-independent (a model's AUROC does not depend on any
-  operating point), which is exactly why the module's rustdoc says it is
-  "deployment-decision-insufficient" — two models with the same AUROC can
-  have very different economics at their actual operating points
-  (`sensitivity`/`specificity` pair).
+- `auroc` is threshold-independent and invariant under strictly increasing
+  transformations (including positive rescaling) of all scores, and treats
+  `-0.0` and `+0.0` as equal. Because it does not depend on any operating
+  point, two models with the same AUROC can have very different economics
+  at their actual operating points (`sensitivity`/`specificity` pair).

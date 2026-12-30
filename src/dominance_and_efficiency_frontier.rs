@@ -16,8 +16,10 @@
 //!                     (with at least one strict inequality)
 //!
 //! Extended dominance: B is ruled out if a mix of A and C achieves more effect
-//!                     per pound — detected when ICERs decrease as you move up
-//!                     the frontier. Valid frontier ICERs must be increasing.
+//!                     per pound — detected when ICERs strictly decrease as you
+//!                     move up the frontier. Valid frontier ICERs are nondecreasing
+//!                     (distinct collinear points have equal adjacent ICERs and
+//!                     are retained).
 //!
 //! ICER(next vs prev) = ΔCost / ΔEffect
 //!
@@ -25,10 +27,12 @@
 //! Effect — outcome in natural units (e.g. appointments recovered/year)
 //! ```
 //!
-//! Procedure: sort options by effect; remove strictly dominated ones; compute
-//! pairwise ICERs between neighbors; remove any option whose ICER exceeds
-//! that of the next more-effective option (extended dominance); repeat until
-//! ICERs increase monotonically.
+//! Procedure: sort options by `(effect, cost, name)` and collapse identical
+//! `(cost, effect)` coordinates to the lexicographically smallest `name`;
+//! remove strictly dominated coordinates; compute pairwise ICERs between
+//! neighbors; remove any interior coordinate whose ICER strictly exceeds
+//! that of the next more-effective coordinate (extended dominance); repeat
+//! until ICERs are nondecreasing.
 //!
 //! ## Why it matters
 //!
@@ -74,8 +78,8 @@
 //! let icers: Vec<f64> = frontier_icers(&frontier).into_iter().flatten().collect();
 //! assert!((icers[0] - 10.0).abs() < 1e-9);
 //! assert!((icers[1] - 46.67).abs() < 0.01);
-//! // Increasing ICERs → valid frontier.
-//! assert!(icers[0] < icers[1]);
+//! // Nondecreasing ICERs → valid frontier.
+//! assert!(icers[0] <= icers[1]);
 //! ```
 //!
 //! ## Software engineering connection
@@ -226,10 +230,18 @@ pub fn icer(next: &Alternative, prev: &Alternative) -> Option<f64> {
 
 /// Build the efficiency frontier from a set of options.
 ///
-/// Implements the standard HTA procedure: sort by effect, remove strictly
-/// dominated options, then repeatedly remove extended-dominated options
-/// (those whose ICER over the previous frontier point exceeds the ICER of
-/// the next point over them) until frontier ICERs increase monotonically.
+/// Implements the standard HTA procedure over distinct economic coordinates:
+/// 1. Sort by effect ascending, then cost ascending (normalizing `-0.0` to
+///    `+0.0`), then `name` lexicographically ascending.
+/// 2. Collapse exact `(cost, effect)` duplicates to a single representative
+///    (keeping the lexicographically smallest `name`), so coinciding options
+///    cannot block extended-dominance checks and results are invariant to
+///    input order.
+/// 3. Remove strictly dominated coordinates.
+/// 4. Repeatedly remove extended-dominated interior coordinates (those whose
+///    ICER over the previous frontier point strictly exceeds the ICER of the
+///    next point over them) until adjacent frontier ICERs are nondecreasing.
+///    Distinct collinear interior points (equal adjacent ICERs) are retained.
 ///
 /// # Arguments
 ///
@@ -238,14 +250,15 @@ pub fn icer(next: &Alternative, prev: &Alternative) -> Option<f64> {
 ///
 /// # Returns
 ///
-/// The frontier, ordered by increasing effect (and cost). Options not on
-/// the frontier should never be chosen at any willingness-to-pay.
+/// The frontier over distinct coordinates, ordered by strictly increasing
+/// effect and cost. Options not on the frontier should never be chosen at
+/// any willingness-to-pay.
 ///
 /// # Examples
 ///
 /// ```rust
 /// use health_economics::dominance_and_efficiency_frontier::{
-///     Alternative, efficiency_frontier,
+///     Alternative, efficiency_frontier, frontier_icers,
 /// };
 ///
 /// let options = vec![
@@ -257,22 +270,42 @@ pub fn icer(next: &Alternative, prev: &Alternative) -> Option<f64> {
 /// let frontier = efficiency_frontier(&options);
 /// let names: Vec<&str> = frontier.iter().map(|o| o.name.as_str()).collect();
 /// assert_eq!(names, vec!["Do nothing", "SMS reminders", "SMS + AI triage"]);
+///
+/// // Duplicate coordinates collapse deterministically before extended dominance:
+/// let dup = vec![
+///     Alternative::new("A", 0.0, 0.0),
+///     Alternative::new("B", 100.0, 1.0),
+///     Alternative::new("B2", 100.0, 1.0),
+///     Alternative::new("C", 120.0, 2.0),
+/// ];
+/// let f = efficiency_frontier(&dup);
+/// assert_eq!(f.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), vec!["A", "C"]);
+/// assert_eq!(frontier_icers(&f), vec![Some(60.0)]);
 /// ```
 #[must_use]
 pub fn efficiency_frontier(options: &[Alternative]) -> Vec<Alternative> {
-    // Step 1: sort by effect ascending; break effect ties by cost ascending
-    // so the cheaper of two equal-effect options comes first (the dearer one
-    // will then be removed as strictly dominated).
+    // Step 1: sort by effect ascending, cost ascending (normalizing -0.0 via
+    // `+ 0.0`), and name ascending for permutation-invariant tie-breaking.
     let mut sorted: Vec<Alternative> = options.to_vec();
     sorted.sort_by(|a, b| {
-        a.effect
-            .total_cmp(&b.effect)
-            .then(a.cost.total_cmp(&b.cost))
+        (a.effect + 0.0)
+            .total_cmp(&(b.effect + 0.0))
+            .then_with(|| (a.cost + 0.0).total_cmp(&(b.cost + 0.0)))
+            .then_with(|| a.name.cmp(&b.name))
     });
 
-    // Step 2: remove strictly dominated options — keep a candidate only if
-    // no other option costs no more AND delivers no less (with one strict
-    // inequality). This is an O(n²) pairwise sweep over the sorted list.
+    // Step 2: collapse identical (cost, effect) coordinates so duplicates
+    // cannot block extended dominance. Keeping `prev` retains the
+    // lexicographically smallest name at each coordinate.
+    sorted.dedup_by(|next, prev| {
+        (prev.effect + 0.0).total_cmp(&(next.effect + 0.0)).is_eq()
+            && (prev.cost + 0.0).total_cmp(&(next.cost + 0.0)).is_eq()
+    });
+
+    // Step 3: remove strictly dominated coordinates — keep a candidate only if
+    // no other coordinate costs no more AND delivers no less (with one strict
+    // inequality). After this pass, surviving finite points have strictly
+    // increasing effect and strictly increasing cost.
     let mut frontier: Vec<Alternative> = Vec::new();
     for (i, candidate) in sorted.iter().enumerate() {
         let dominated = sorted
@@ -284,25 +317,20 @@ pub fn efficiency_frontier(options: &[Alternative]) -> Vec<Alternative> {
         }
     }
 
-    // Step 3: remove extended-dominated options. For each interior point i,
+    // Step 4: remove extended-dominated options. For each interior point i,
     // compare the ICER of stepping up TO i (low) with the ICER of stepping
-    // up FROM i to i+1 (high). If high < low, ICERs are decreasing at i: a
-    // mix of the neighbors i−1 and i+1 buys effect cheaper than i does, so i
-    // leaves the frontier. Removing a point changes its neighbors' pairwise
-    // ICERs, so restart the scan after every removal and loop until ICERs
-    // increase monotonically (no removal in a full pass).
+    // up FROM i to i+1 (high). If high < low, ICERs strictly decrease at i:
+    // a mix of i−1 and i+1 buys effect cheaper than i does, so i leaves the
+    // frontier. Strict `<` retains distinct collinear interior points.
     loop {
         let mut removed = false;
         if frontier.len() >= 3 {
             for i in 1..frontier.len() - 1 {
-                // ICER of frontier[i] over its cheaper neighbor...
-                let low = icer(&frontier[i], &frontier[i - 1]);
-                // ...and of the next point over frontier[i].
-                let high = icer(&frontier[i + 1], &frontier[i]);
-                if let (Some(low), Some(high)) = (low, high)
-                    && high < low
-                {
-                    // Decreasing ICERs: frontier[i] is extended-dominated.
+                let low = (frontier[i].cost - frontier[i - 1].cost)
+                    / (frontier[i].effect - frontier[i - 1].effect);
+                let high = (frontier[i + 1].cost - frontier[i].cost)
+                    / (frontier[i + 1].effect - frontier[i].effect);
+                if high < low {
                     frontier.remove(i);
                     removed = true;
                     break;
@@ -319,7 +347,9 @@ pub fn efficiency_frontier(options: &[Alternative]) -> Vec<Alternative> {
 /// Pairwise ICERs between consecutive frontier options.
 ///
 /// Element `i` is the ICER of option `i + 1` versus option `i`. On a valid
-/// frontier the sequence is strictly increasing.
+/// frontier returned by [`efficiency_frontier`] for finite inputs, every
+/// entry is `Some` and the sequence is nondecreasing (strictly increasing
+/// except across distinct collinear interior points).
 ///
 /// # Arguments
 ///
@@ -329,8 +359,8 @@ pub fn efficiency_frontier(options: &[Alternative]) -> Vec<Alternative> {
 /// # Returns
 ///
 /// A vector of length `frontier.len() − 1` (empty for fewer than two
-/// options); `None` entries mark equal effects, which a proper frontier will
-/// not contain.
+/// options); `None` entries mark equal effects, which a frontier returned
+/// by [`efficiency_frontier`] will not contain.
 ///
 /// # Examples
 ///
@@ -346,7 +376,7 @@ pub fn efficiency_frontier(options: &[Alternative]) -> Vec<Alternative> {
 /// ];
 /// let frontier = efficiency_frontier(&options);
 /// let icers: Vec<f64> = frontier_icers(&frontier).into_iter().flatten().collect();
-/// // £10 then £46.67 per appointment recovered — increasing, hence valid.
+/// // £10 then £46.67 per appointment recovered — nondecreasing, hence valid.
 /// assert!((icers[0] - 10.0).abs() < 1e-9);
 /// assert!((icers[1] - 46.67).abs() < 0.01);
 /// ```
@@ -404,7 +434,6 @@ mod tests {
     fn icer_of_sms_plus_ai_vs_sms_is_46_67_pounds_per_appointment() {
         let frontier = efficiency_frontier(&worked_example());
         let icer_ai = icer(&frontier[2], &frontier[1]).unwrap();
-        // (90,000 − 20,000) / (3,500 − 2,000) = £46.67
         assert!((icer_ai - 46.67).abs() < 0.01);
     }
 
@@ -427,12 +456,10 @@ mod tests {
         }
     }
 
-    // The math section: "Extended dominance: B is ruled out if a mix of A and
-    // C achieves more effect per pound — detected when ICERs decrease."
+    // Extended dominance: B is ruled out if a mix of A and C achieves more
+    // effect per pound — detected when ICERs strictly decrease.
     #[test]
     fn extended_dominance_removes_middle_option_with_decreasing_icers() {
-        // B's ICER over A (100/1 = 100) exceeds C's ICER over B (20/1 = 20):
-        // a mix of A and C beats B, so B leaves the frontier.
         let options = vec![
             Alternative::new("A", 0.0, 0.0),
             Alternative::new("B", 100.0, 1.0),
@@ -443,12 +470,58 @@ mod tests {
         assert_eq!(names, vec!["A", "C"]);
     }
 
+    /// Audit acceptance witness: duplicating the extended-dominated interior
+    /// point B(100, 1) as B2(100, 1) still returns A and C with ICER 60.0
+    /// across permutations of the input.
     #[test]
-    fn equal_adjacent_icers_retain_the_middle_option() {
+    fn duplicate_interior_coordinates_do_not_block_extended_dominance() {
+        let a = Alternative::new("A", 0.0, 0.0);
+        let b = Alternative::new("B", 100.0, 1.0);
+        let b2 = Alternative::new("B2", 100.0, 1.0);
+        let c = Alternative::new("C", 120.0, 2.0);
+
+        let permutations = [
+            vec![a.clone(), b.clone(), b2.clone(), c.clone()],
+            vec![c.clone(), b2.clone(), b.clone(), a.clone()],
+            vec![b2.clone(), a.clone(), c.clone(), b.clone()],
+            vec![b.clone(), c.clone(), a.clone(), b2.clone()],
+        ];
+        for perm in permutations {
+            let frontier = efficiency_frontier(&perm);
+            let names: Vec<&str> = frontier.iter().map(|o| o.name.as_str()).collect();
+            assert_eq!(names, vec!["A", "C"]);
+            let icers = frontier_icers(&frontier);
+            assert_eq!(icers.len(), 1);
+            assert!((icers[0].unwrap() - 60.0).abs() < 1e-9);
+        }
+    }
+
+    /// Duplicate endpoints collapse deterministically to the lexicographically
+    /// smallest label regardless of input order.
+    #[test]
+    fn duplicate_endpoints_collapse_deterministically() {
+        let options = vec![
+            Alternative::new("C2", 120.0, 2.0),
+            Alternative::new("A2", 0.0, 0.0),
+            Alternative::new("A", 0.0, 0.0),
+            Alternative::new("C", 120.0, 2.0),
+        ];
+        let frontier = efficiency_frontier(&options);
+        assert_eq!(
+            frontier.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(),
+            vec!["A", "C"]
+        );
+        assert_eq!(frontier_icers(&frontier), vec![Some(60.0)]);
+    }
+
+    #[test]
+    fn equal_adjacent_icers_retain_distinct_collinear_middle_option() {
         // Equal ICERs are collinear, not decreasing: extended dominance uses
-        // a strict comparison and therefore keeps all three alternatives.
+        // a strict comparison and therefore retains distinct collinear points
+        // (nondecreasing slopes), while collapsing exact coordinate duplicates.
         let options = vec![
             Alternative::new("A", 0.0, 0.0),
+            Alternative::new("B2", 10.0, 1.0),
             Alternative::new("B", 10.0, 1.0),
             Alternative::new("C", 20.0, 2.0),
         ];
@@ -457,5 +530,7 @@ mod tests {
             frontier.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(),
             ["A", "B", "C"]
         );
+        let icers = frontier_icers(&frontier);
+        assert_eq!(icers, vec![Some(10.0), Some(10.0)]);
     }
 }

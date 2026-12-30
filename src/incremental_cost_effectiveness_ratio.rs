@@ -20,24 +20,32 @@
 //! λ  = willingness-to-pay threshold
 //!
 //! Rules of interpretation:
-//!   ΔC < 0, ΔE > 0: new option dominates (cheaper and better; no ratio needed)
-//!   ΔC > 0, ΔE > 0: compute ICER; adopt if ICER < λ
-//!   ΔC > 0, ΔE < 0: new option is dominated — reject
+//!   ΔC ≤ 0, ΔE > 0: new option dominates (cheaper/equal cost and better; no ratio needed)
+//!   ΔC > 0, ΔE > 0: TradeOff quadrant — compute ICER; adopt if ICER < λ
+//!   ΔC ≥ 0, ΔE < 0: new option is dominated (costlier/equal cost and worse) — reject
+//!   ΔC < 0, ΔE < 0: SavingsForLoss quadrant — disinvestment; adopt if ICER > λ (NMB > 0)
+//!   ΔE = 0:         OnAxis — ratio undefined; decide on cost / NMB
 //! ```
 //!
 //! ## Why it matters
 //!
 //! Whether your product is "worth it" to a national health service is,
-//! formally, whether its ICER clears the local threshold. NICE compares a
-//! technology's ICER to its **£20,000–£30,000 per QALY** threshold; the US
-//! ICER institute reports across $50,000–$200,000/QALY; Canada works to
-//! roughly CAD$50,000/QALY.
+//! formally, whether its ICER clears the local threshold (subject to
+//! committee judgment and uncertainty). Dated programme benchmarks: NICE
+//! (England) Technology Appraisals historically used a **£20,000–£30,000 per
+//! QALY** range (pre-April 2026) and from April 2026 PMG36 discusses
+//! **£25,000–£35,000 per QALY** for relevant technology appraisals; the US
+//! ICER institute (2023 framework) reports across $50,000–$200,000/QALY
+//! (health-benefit price benchmarks $100,000–$150,000/QALY); Canada
+//! (CDA-AMC) works to roughly CAD$50,000/QALY.
 //!
 //! ## Example
 //!
 //! A remote-monitoring service for heart-failure patients, per 1,000
 //! patients/year, versus usual care: service costs £900,000, avoided
 //! admissions save £600,000, and earlier intervention gains 25 QALYs.
+//! Checked against an illustrative historical pre-April 2026 £20,000/QALY
+//! screening threshold:
 //!
 //! ```rust
 //! use health_economics::incremental_cost_effectiveness_ratio::{
@@ -49,11 +57,11 @@
 //! let dc = net_incremental_cost(900_000.0, 600_000.0);
 //! assert!((dc - 300_000.0).abs() < 1e-9);
 //!
-//! // ICER = 300,000 / 25 = £12,000 per QALY — below NICE's £20,000.
+//! // TradeOff quadrant (ΔC > 0, ΔE > 0): ICER = 300,000 / 25 = £12,000/QALY.
+//! assert_eq!(classify_quadrant(dc, 25.0), CostEffectivenessQuadrant::TradeOff);
 //! let ratio = icer(dc, 25.0).unwrap();
 //! assert!((ratio - 12_000.0).abs() < 1e-9);
 //! assert!(adopt_at_threshold(ratio, 20_000.0));
-//! assert_eq!(classify_quadrant(dc, 25.0), CostEffectivenessQuadrant::TradeOff);
 //!
 //! // Without the £600,000 offset the ICER would be £36,000/QALY and fail.
 //! let gross = icer(900_000.0, 25.0).unwrap();
@@ -82,12 +90,14 @@
 //!   not the ICER of expanding or adopting it.
 //! - **Point-estimate worship**: ICERs are ratios of two uncertain
 //!   differences; report uncertainty via PSA and CEACs.
-//! - **Negative ICERs are ambiguous** (cheaper-and-better vs
-//!   costlier-and-worse give the same sign) — never report a negative ICER
-//!   without saying which quadrant it is.
+//! - **Negative ICERs and south-west ICERs are ambiguous** without the
+//!   quadrant — never feed a precomputed ratio into [`adopt_at_threshold`]
+//!   unless you have confirmed [`CostEffectivenessQuadrant::TradeOff`].
 //!
 //! ## Sources
 //!
+//! - NICE health technology evaluations: the manual (PMG36), sections
+//!   6.3.4–6.3.9. <https://www.nice.org.uk/process/pmg36>
 //! - NICE: cost-effectiveness thresholds FAQ.
 //!   <https://www.nice.org.uk/what-nice-does/faqs/changes-to-nice-s-cost-effectiveness-thresholds>
 //! - ICER 2023 Value Assessment Framework.
@@ -101,32 +111,47 @@
 ///
 /// The plane's x-axis is ΔE (incremental effect) and y-axis is ΔC
 /// (incremental cost). Negative ICERs are ambiguous — cheaper-and-better and
-/// costlier-and-worse give the same sign — so the quadrant, not the ratio,
-/// carries the decision.
+/// costlier-and-worse give the same sign — and south-west disinvestment
+/// ratios reverse the inequality, so the quadrant (or NMB), not the bare
+/// ratio, carries the decision.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum CostEffectivenessQuadrant {
-    /// Cheaper (ΔC ≤ 0) and more effective (ΔE > 0): adopt without computing
-    /// a ratio — the new option dominates its comparator.
+    /// Cheaper or equal cost (ΔC ≤ 0) and more effective (ΔE > 0): adopt
+    /// without computing a ratio — the new option dominates its comparator.
     Dominant,
-    /// Costlier (ΔC > 0) and more effective (ΔE > 0): the only quadrant where
-    /// the ICER is meaningful — compute it and compare to the threshold λ.
+    /// Strictly costlier (ΔC > 0) and more effective (ΔE > 0): the only
+    /// quadrant where comparing a precomputed ICER via `ICER < λ` decides
+    /// adoption.
     TradeOff,
-    /// Costlier (ΔC > 0) and less effective (ΔE < 0): reject without
-    /// computing a ratio — the new option is dominated.
+    /// Costlier or equal cost (ΔC ≥ 0) and less effective (ΔE < 0): reject
+    /// without computing a ratio — the new option is strictly dominated by
+    /// its comparator (including equal-cost health loss at ΔC = 0, ΔE < 0).
     Dominated,
-    /// Cheaper (ΔC ≤ 0) and less effective (ΔE < 0): a disinvestment
-    /// trade-off — is the saving worth the health forgone?
+    /// Strictly cheaper (ΔC < 0) and less effective (ΔE < 0): a genuine
+    /// disinvestment trade-off — adopt only if cost savings per unit of
+    /// health forgone exceed λ (`ICER > λ`, equivalently `NMB > 0`).
     SavingsForLoss,
-    /// ΔE = 0 (or ΔC = 0 with ΔE = 0): the ratio is undefined or degenerate;
-    /// decide on cost alone (cost-minimization) or use net monetary benefit.
+    /// ΔE = 0 (for any ΔC, including the origin): the ratio is undefined or
+    /// degenerate; decide on cost alone (cost-minimization) or use net
+    /// monetary benefit.
     OnAxis,
 }
 
 /// Classify the (ΔC, ΔE) pair into its cost-effectiveness quadrant.
 ///
 /// Conventions: ΔE = 0 is always [`CostEffectivenessQuadrant::OnAxis`]
-/// (the ratio is undefined there); ΔC = 0 with ΔE > 0 counts as
-/// [`CostEffectivenessQuadrant::Dominant`] (better at no extra cost).
+/// (the ratio is undefined there); ΔC = 0 with ΔE > 0 is
+/// [`CostEffectivenessQuadrant::Dominant`] (better at no extra cost);
+/// ΔC = 0 with ΔE < 0 is [`CostEffectivenessQuadrant::Dominated`] (worse at
+/// the same cost — strictly dominated by the comparator, not a savings
+/// trade-off).
+///
+/// # Migration note
+///
+/// Earlier versions classified `(ΔC = 0, ΔE < 0)` as
+/// [`CostEffectivenessQuadrant::SavingsForLoss`]; equal-cost health loss
+/// yields zero savings and is now classified as
+/// [`CostEffectivenessQuadrant::Dominated`].
 ///
 /// # Arguments
 ///
@@ -146,9 +171,12 @@ pub enum CostEffectivenessQuadrant {
 ///
 /// // Remote monitoring: ΔC = £300,000, ΔE = 25 QALYs — a trade-off.
 /// assert_eq!(classify_quadrant(300_000.0, 25.0), CostEffectivenessQuadrant::TradeOff);
-/// // Cheaper and better dominates; costlier and worse is dominated.
+/// // Cheaper/equal-cost and better dominates; costlier/equal-cost and worse is dominated.
 /// assert_eq!(classify_quadrant(-50_000.0, 10.0), CostEffectivenessQuadrant::Dominant);
 /// assert_eq!(classify_quadrant(50_000.0, -5.0), CostEffectivenessQuadrant::Dominated);
+/// assert_eq!(classify_quadrant(0.0, -5.0), CostEffectivenessQuadrant::Dominated);
+/// // Strictly cheaper and less effective is a disinvestment trade-off.
+/// assert_eq!(classify_quadrant(-50_000.0, -5.0), CostEffectivenessQuadrant::SavingsForLoss);
 /// // Zero effect puts the pair on the axis: no meaningful ratio.
 /// assert_eq!(classify_quadrant(300_000.0, 0.0), CostEffectivenessQuadrant::OnAxis);
 /// ```
@@ -162,13 +190,13 @@ pub fn classify_quadrant(delta_cost: f64, delta_effect: f64) -> CostEffectivenes
         // ΔC ≤ 0, ΔE > 0: at-worst-free and better — dominant.
         CostEffectivenessQuadrant::Dominant
     } else if delta_cost > 0.0 && delta_effect > 0.0 {
-        // ΔC > 0, ΔE > 0: the only quadrant where computing ΔC/ΔE decides.
+        // ΔC > 0, ΔE > 0: the only quadrant where computing ΔC/ΔE < λ decides.
         CostEffectivenessQuadrant::TradeOff
-    } else if delta_cost > 0.0 {
-        // Remaining ΔE < 0 cases: costlier and worse — dominated.
+    } else if delta_cost >= 0.0 {
+        // Remaining ΔE < 0 cases with ΔC ≥ 0: costlier or equal cost and worse — dominated.
         CostEffectivenessQuadrant::Dominated
     } else {
-        // ΔC ≤ 0, ΔE < 0: cheaper but worse — a disinvestment trade-off.
+        // ΔC < 0, ΔE < 0: strictly cheaper but worse — a disinvestment trade-off.
         CostEffectivenessQuadrant::SavingsForLoss
     }
 }
@@ -242,17 +270,23 @@ pub fn net_incremental_cost(gross_cost: f64, cost_offsets: f64) -> f64 {
     gross_cost - cost_offsets
 }
 
-/// Decision rule in the trade-off quadrant: adopt if ICER < λ.
+/// Illustrative threshold screen in the `TradeOff` quadrant: adopt if ICER < λ.
 ///
-/// Only meaningful when the option is in
-/// [`CostEffectivenessQuadrant::TradeOff`] (ΔC > 0, ΔE > 0); dominant and
-/// dominated options are decided by their quadrant alone. The comparison is
-/// strict.
+/// **Applicable only in [`CostEffectivenessQuadrant::TradeOff`] (ΔC > 0,
+/// ΔE > 0).** Because a precomputed ratio omits the signs of ΔC and ΔE,
+/// passing a ratio from [`CostEffectivenessQuadrant::Dominated`] or
+/// [`CostEffectivenessQuadrant::SavingsForLoss`] yields inverted decisions;
+/// classify the quadrant first with [`classify_quadrant`] or use the
+/// sign-safe net monetary benefit rule
+/// ([`crate::willingness_to_pay_thresholds::adopt_by_nmb`]). The comparison
+/// is strict: exact equality (`icer_value == lambda`) returns `false`.
 ///
 /// # Arguments
 ///
-/// * `icer_value` — the computed ICER (e.g. £/QALY).
-/// * `lambda` — willingness-to-pay threshold λ (e.g. £20,000/QALY at NICE).
+/// * `icer_value` — the computed ICER in the `TradeOff` quadrant (e.g. £/QALY).
+/// * `lambda` — willingness-to-pay threshold λ (e.g. £20,000/QALY historical
+///   pre-April 2026 NICE TA screen, or £25,000–£35,000/QALY under April 2026
+///   PMG36).
 ///
 /// # Returns
 ///
@@ -263,10 +297,12 @@ pub fn net_incremental_cost(gross_cost: f64, cost_offsets: f64) -> f64 {
 /// ```rust
 /// use health_economics::incremental_cost_effectiveness_ratio::adopt_at_threshold;
 ///
-/// // £12,000/QALY is comfortably below NICE's £20,000 threshold.
+/// // £12,000/QALY is below an illustrative £20,000 threshold (TradeOff quadrant).
 /// assert!(adopt_at_threshold(12_000.0, 20_000.0));
 /// // £36,000/QALY (the un-netted version of the same case) fails.
 /// assert!(!adopt_at_threshold(36_000.0, 20_000.0));
+/// // Exact indifference returns false.
+/// assert!(!adopt_at_threshold(20_000.0, 20_000.0));
 /// ```
 #[must_use]
 pub fn adopt_at_threshold(icer_value: f64, lambda: f64) -> bool {
@@ -294,31 +330,25 @@ mod tests {
         assert!((got - 12_000.0).abs() < 1e-9);
     }
 
-    /// £12,000/QALY is comfortably below NICE's £20,000 threshold.
+    /// £12,000/QALY is below an illustrative £20,000 threshold; exact equality fails.
     #[test]
-    fn icer_12000_is_below_nice_20k_threshold() {
-        // Worked example: "£12,000/QALY is comfortably below NICE's £20,000
-        // threshold — a strong case".
+    fn icer_12000_is_below_20k_threshold_and_indifference_fails() {
         assert!(adopt_at_threshold(12_000.0, 20_000.0));
+        assert!(!adopt_at_threshold(20_000.0, 20_000.0));
     }
 
     /// Without the £600,000 offset the ICER would be £36,000/QALY and the
-    /// case would likely fail at £20k.
+    /// case would fail at £20k.
     #[test]
     fn without_offset_icer_is_36000_and_fails() {
-        // Worked example: "without the £600,000 offset the ICER would be
-        // £36,000/QALY and the case would likely fail".
         let got = icer(900_000.0, 25.0).unwrap();
         assert!((got - 36_000.0).abs() < 1e-9);
         assert!(!adopt_at_threshold(got, 20_000.0));
     }
 
-    /// The costlier-and-better case is a trade-off; cheaper-and-better
-    /// dominates; costlier-and-worse is dominated.
+    /// All four quadrants and both axes (including equal-cost health loss).
     #[test]
-    fn quadrant_rules_of_interpretation() {
-        // Doc's rules of interpretation: ΔC>0,ΔE>0 → compute ICER;
-        // ΔC<0,ΔE>0 → dominates; ΔC>0,ΔE<0 → dominated.
+    fn quadrant_rules_of_interpretation_cover_all_quadrants_and_axes() {
         assert_eq!(
             classify_quadrant(300_000.0, 25.0),
             CostEffectivenessQuadrant::TradeOff
@@ -328,20 +358,34 @@ mod tests {
             CostEffectivenessQuadrant::Dominant
         );
         assert_eq!(
+            classify_quadrant(0.0, 10.0),
+            CostEffectivenessQuadrant::Dominant
+        );
+        assert_eq!(
             classify_quadrant(50_000.0, -5.0),
             CostEffectivenessQuadrant::Dominated
         );
+        // Zero cost with health loss is strictly dominated, not SavingsForLoss.
+        assert_eq!(
+            classify_quadrant(0.0, -5.0),
+            CostEffectivenessQuadrant::Dominated
+        );
+        // Strictly negative cost with health loss is a genuine savings trade-off.
+        assert_eq!(
+            classify_quadrant(-50_000.0, -5.0),
+            CostEffectivenessQuadrant::SavingsForLoss
+        );
     }
 
-    /// The ratio is undefined at ΔE = 0.
+    /// The ratio is undefined at ΔE = 0 for every sign of ΔC.
     #[test]
     fn icer_is_undefined_at_zero_effect() {
-        // Doc: "Ratios behave badly near ΔE = 0 — prefer net monetary
-        // benefit for ranking".
-        assert!(icer(300_000.0, 0.0).is_none());
-        assert_eq!(
-            classify_quadrant(300_000.0, 0.0),
-            CostEffectivenessQuadrant::OnAxis
-        );
+        for dc in [-50_000.0, 0.0, 300_000.0] {
+            assert!(icer(dc, 0.0).is_none());
+            assert_eq!(
+                classify_quadrant(dc, 0.0),
+                CostEffectivenessQuadrant::OnAxis
+            );
+        }
     }
 }

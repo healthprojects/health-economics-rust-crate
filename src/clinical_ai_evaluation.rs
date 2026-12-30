@@ -459,13 +459,15 @@ pub fn cost_per_true_case(
 }
 
 /// AUROC = P(a randomly chosen positive scores above a randomly chosen
-/// negative), ties counting 1/2 — computed exactly over all pairs of the
-/// given scores.
+/// negative), with exact ties counting 1/2 — computed via an
+/// `O((n + m) log(n + m))` sorted-rank (Mann–Whitney U) sweep.
 ///
-/// 0.5 is chance, 1.0 perfect separation. Threshold-independent, and
-/// therefore deployment-decision-insufficient: two models with the same
-/// AUROC can have very different economics at their operating points.
-/// O(|positives| × |negatives|) exact pairwise computation.
+/// 0.5 is chance, 1.0 perfect separation. Ties are determined by exact
+/// floating-point equality (normalizing `-0.0` to `+0.0`, with no arbitrary
+/// absolute tolerance), so AUROC is invariant under strictly positive
+/// rescaling of all scores. Threshold-independent, and therefore
+/// deployment-decision-insufficient: two models with the same AUROC can
+/// have very different economics at their operating points.
 ///
 /// # Arguments
 ///
@@ -485,31 +487,47 @@ pub fn cost_per_true_case(
 /// // Perfect separation → 1.0; identical distributions → 0.5 (chance).
 /// assert!((auroc(&[0.9, 0.8], &[0.2, 0.1]).unwrap() - 1.0).abs() < 1e-9);
 /// assert!((auroc(&[0.5, 0.5], &[0.5, 0.5]).unwrap() - 0.5).abs() < 1e-9);
+/// // Scale-invariant exact ranking: 5e-10 > 0.0 just like 0.5 > 0.0.
+/// assert!((auroc(&[5e-10], &[0.0]).unwrap() - 1.0).abs() < 1e-9);
 /// assert!(auroc(&[], &[0.1]).is_none());
 /// ```
 #[must_use]
 pub fn auroc(positive_scores: &[f64], negative_scores: &[f64]) -> Option<f64> {
-    // Scores are compared within a small tolerance rather than exactly,
-    // since callers may derive them from independent floating-point
-    // computations that are conceptually but not bit-for-bit equal.
-    const TIE_TOLERANCE: f64 = 1e-9;
     if positive_scores.is_empty() || negative_scores.is_empty() {
         return None;
     }
-    // Count concordant pairs (positive ranked above negative); ties score ½.
+
+    // Normalize signed zero (-0.0 + 0.0 == +0.0) so -0.0 and +0.0 tie exactly.
+    let mut combined: Vec<(f64, bool)> =
+        Vec::with_capacity(positive_scores.len() + negative_scores.len());
+    combined.extend(positive_scores.iter().map(|&s| (s + 0.0, true)));
+    combined.extend(negative_scores.iter().map(|&s| (s + 0.0, false)));
+    combined.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    // Sweep contiguous exact-tie groups in ascending score order: every
+    // positive in a tie group strictly beats all negatives below it (1.0)
+    // and ties all negatives inside the same group (0.5).
     let mut favorable = 0.0;
-    for &p in positive_scores {
-        for &n in negative_scores {
-            let diff = p - n;
-            if diff.abs() < TIE_TOLERANCE {
-                favorable += 0.5;
-            } else if diff > 0.0 {
-                favorable += 1.0;
-            }
+    let mut neg_below: usize = 0;
+    let mut start = 0;
+    while start < combined.len() {
+        let score = combined[start].0;
+        let mut end = start + 1;
+        while end < combined.len() && combined[end].0.total_cmp(&score).is_eq() {
+            end += 1;
         }
+        let pos_in_group = combined[start..end].iter().filter(|&&(_, p)| p).count();
+        let neg_in_group = (end - start) - pos_in_group;
+        // Sample sizes fit comfortably in f64's 52-bit mantissa for any
+        // realistic cohort.
+        #[allow(clippy::cast_precision_loss)]
+        {
+            favorable += pos_in_group as f64 * (neg_below as f64 + 0.5 * neg_in_group as f64);
+        }
+        neg_below += neg_in_group;
+        start = end;
     }
-    // Normalize by the number of (positive, negative) pairs. Sample sizes
-    // fit comfortably in f64's 52-bit mantissa for any realistic cohort.
+
     #[allow(clippy::cast_precision_loss)]
     Some(favorable / (positive_scores.len() as f64 * negative_scores.len() as f64))
 }
@@ -613,10 +631,55 @@ mod tests {
     // Formula line: "AUROC = P(model ranks a random positive above a random
     // negative), 0.5 chance … 1.0 perfect".
     #[test]
-    fn auroc_bounds_and_ties() {
+    fn auroc_bounds_ties_rescaling_and_signed_zero() {
         // Perfect separation → 1.0; identical score distributions → 0.5.
         assert!((auroc(&[0.9, 0.8], &[0.2, 0.1]).unwrap() - 1.0).abs() < 1e-9);
         assert!((auroc(&[0.5, 0.5], &[0.5, 0.5]).unwrap() - 0.5).abs() < 1e-9);
         assert!(auroc(&[], &[0.1]).is_none());
+        assert!(auroc(&[0.1], &[]).is_none());
+
+        // Audit witness: exact ties preserve invariance under strictly positive rescaling.
+        assert!((auroc(&[5e-10], &[0.0]).unwrap() - 1.0).abs() < 1e-12);
+        assert!((auroc(&[0.5], &[0.0]).unwrap() - 1.0).abs() < 1e-12);
+        assert!((auroc(&[0.0], &[5e-10]).unwrap() - 0.0).abs() < 1e-12);
+
+        // Signed zero: -0.0 and +0.0 tie exactly (AUROC = 0.5).
+        assert!((auroc(&[-0.0], &[0.0]).unwrap() - 0.5).abs() < 1e-12);
+        assert!((auroc(&[0.0], &[-0.0]).unwrap() - 0.5).abs() < 1e-12);
+    }
+
+    /// Sorted-rank AUROC agrees with exact pairwise Mann–Whitney U on mixed
+    /// ties and scales cleanly to larger cohorts.
+    #[test]
+    fn auroc_matches_exact_pairwise_and_scales_to_large_cohorts() {
+        let pos: [f64; 6] = [0.9, 0.5, 0.5, 0.2, -0.0, 1e-12];
+        let neg: [f64; 6] = [0.7, 0.5, 0.2, 0.0, -1e-12, 0.1];
+
+        let mut pairs_favorable = 0.0;
+        for &p in &pos {
+            for &n in &neg {
+                match (p + 0.0).total_cmp(&(n + 0.0)) {
+                    std::cmp::Ordering::Greater => pairs_favorable += 1.0,
+                    std::cmp::Ordering::Equal => pairs_favorable += 0.5,
+                    std::cmp::Ordering::Less => {}
+                }
+            }
+        }
+        let expected = pairs_favorable / 36.0;
+        let got = auroc(&pos, &neg).unwrap();
+        assert!(
+            (got - expected).abs() < 1e-12,
+            "got {got}, expected {expected}"
+        );
+
+        // Strictly positive rescaling preserves AUROC identically.
+        let pos_scaled: Vec<f64> = pos.iter().map(|&x| x * 1e-9).collect();
+        let neg_scaled: Vec<f64> = neg.iter().map(|&x| x * 1e-9).collect();
+        assert!((auroc(&pos_scaled, &neg_scaled).unwrap() - expected).abs() < 1e-12);
+
+        // 10,000 × 10,000 separated cohort runs quickly in O((n+m) log(n+m)).
+        let big_pos: Vec<f64> = (10_000..20_000).map(f64::from).collect();
+        let big_neg: Vec<f64> = (0..10_000).map(f64::from).collect();
+        assert!((auroc(&big_pos, &big_neg).unwrap() - 1.0).abs() < 1e-12);
     }
 }

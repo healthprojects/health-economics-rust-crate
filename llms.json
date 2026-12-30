@@ -18,6 +18,7 @@
       "name": "rust_decimal",
       "version": "1.43.0",
       "used_by": [
+        "exact_cents_cost_allocation",
         "currency_safe_cost_rollup",
         "cross_currency_icer_comparison"
       ]
@@ -28,7 +29,7 @@
   "upstream_source": "https://github.com/healthprojects/health-economics-metrics",
   "conventions": {
     "numeric_type": "f64 everywhere, except 3 modules using rusty_money::Money<'static, iso::Currency> for exact-decimal currency arithmetic",
-    "fallible_return": "Option<f64> when a denominator can be zero (None, never NaN/inf); Result<_, MoneyError> for the 3 Money-based modules",
+    "fallible_return": "Option<T> where None is contract-specific (zero denominator, empty data, invalid domain parameter, or vector/matrix shape mismatch — check returns_none_when and spec/ rather than assuming a single cause); Result<_, MoneyError> for the 3 Money-based modules (mismatched currencies, empty/zero shares, fractional minor units, overflow)",
     "panics": "no public function panics; float sorts use f64::total_cmp"
   },
   "modules": [
@@ -94,6 +95,27 @@
       "summary": "EQ-5D is the `EuroQol` group's standardized questionnaire for measuring health-related quality of life. It is the instrument that produces the utility weights inside most QALY calculations — NICE's reference case names it the preferred measure for adults.",
       "upstream_topic": "health-economics-metrics/topics/eq-5d.md",
       "functions": [
+        {
+          "name": "Eq5dProfile::new",
+          "signature": "Eq5dProfile::new(mobility: u8, self_care: u8, usual_activities: u8, pain_discomfort: u8, anxiety_depression: u8) -> Option<Self>",
+          "formula": "Validates every level is within 1–5.",
+          "returns_none_when": "any of the five levels is `0` or greater than `5`. This constructor never panics.",
+          "example": "`Eq5dProfile::new(2, 1, 2, 2, 1).unwrap().code() == \"21221\"`; `Eq5dProfile::new(0, 1, 1, 1, 1).is_none()` and `Eq5dProfile::new(1, 1, 6, 1, 1).is_none()`"
+        },
+        {
+          "name": "Eq5dProfile::code",
+          "signature": "Eq5dProfile::code(&self) -> String",
+          "formula": "concatenation of the five levels in standard dimension order (mobility, self-care, usual activities, pain/discomfort, anxiety/depression).",
+          "returns_none_when": null,
+          "example": "`Eq5dProfile::new(2, 1, 2, 2, 1).unwrap().code() == \"21221\"`"
+        },
+        {
+          "name": "Eq5dProfile::is_full_health",
+          "signature": "Eq5dProfile::is_full_health(&self) -> bool",
+          "formula": null,
+          "returns_none_when": null,
+          "example": "`Eq5dProfile::new(1, 1, 1, 1, 1).unwrap().is_full_health() == true`; `Eq5dProfile::new(2, 1, 2, 2, 1).unwrap().is_full_health() == false`"
+        },
         {
           "name": "qalys",
           "signature": "qalys(duration_years: f64, utility: f64) -> f64",
@@ -615,6 +637,13 @@
           "example": "`outcomes_equivalent(94.1, 93.8, 2.0) == true`; `outcomes_equivalent(94.1, 91.0, 2.0) == false`"
         },
         {
+          "name": "CostLines::total",
+          "signature": "CostLines::total(&self) -> f64",
+          "formula": "`self.licences + self.integration + self.training_support`",
+          "returns_none_when": null,
+          "example": "`CostLines { licences: 210_000.0, integration: 150_000.0, training_support: 90_000.0 }.total() == 450_000.0`"
+        },
+        {
           "name": "cost_minimization",
           "signature": "cost_minimization(cost_a: f64, cost_b: f64, equivalence_evidenced: bool) -> Option<Selection>",
           "formula": "if `equivalence_evidenced`, `Some(if cost_b < cost_a { OptionB } else { OptionA })`",
@@ -639,6 +668,20 @@
       "summary": "CCA presents costs alongside a **disaggregated table of all outcomes** — clinical, operational, experiential — without collapsing them into a single ratio or score. The decision-maker weighs the trade-offs explicitly.",
       "upstream_topic": "health-economics-metrics/topics/cost-consequence-analysis.md",
       "functions": [
+        {
+          "name": "ConsequenceRow::difference",
+          "signature": "ConsequenceRow::difference(&self) -> f64",
+          "formula": "`self.intervention - self.comparator`",
+          "returns_none_when": null,
+          "example": "for `intervention = 6_200.0, comparator = 11_800.0`, `difference() == -5_600.0`"
+        },
+        {
+          "name": "CostConsequenceTable::incremental_cost",
+          "signature": "CostConsequenceTable::incremental_cost(&self) -> f64",
+          "formula": "`self.cost.difference()`",
+          "returns_none_when": null,
+          "example": "for `cost = ConsequenceRow { intervention: 180_000.0, comparator: 95_000.0, .. }`, `incremental_cost() == 85_000.0`"
+        },
         {
           "name": "cost_per_unit_gained",
           "signature": "cost_per_unit_gained(incremental_cost: f64, units_gained: f64) -> Option<f64>",
@@ -672,6 +715,13 @@
           "example": "`net_cost_per_patient(300.0, 120.0, 0.0) == 180.0`; `net_cost_per_patient(300.0, 120.0, 40.0) == 220.0`"
         },
         {
+          "name": "PatientGroup::cost",
+          "signature": "PatientGroup::cost(&self) -> f64",
+          "formula": "`self.eligible_population * self.uptake * self.net_cost_per_patient`",
+          "returns_none_when": null,
+          "example": "for `PatientGroup { eligible_population: 30_000.0, uptake: 0.20, net_cost_per_patient: 180.0 }`, `group.cost() == 1_080_000.0`"
+        },
+        {
           "name": "scenario_cost",
           "signature": "scenario_cost(groups: &[PatientGroup]) -> f64",
           "formula": "`sum over groups of group.cost()`",
@@ -696,6 +746,13 @@
       "summary": "SROI extends ROI to outcomes that markets don't price — wellbeing, social connection, carer relief, environmental impact — by monetizing them with financial proxies, for *all* stakeholders affected.",
       "upstream_topic": "health-economics-metrics/topics/social-return-on-investment.md",
       "functions": [
+        {
+          "name": "SocialOutcome::value",
+          "signature": "SocialOutcome::value(&self) -> f64",
+          "formula": "`quantity * financial_proxy * attribution * (1 - deadweight) * (1 - displacement)`",
+          "returns_none_when": null,
+          "example": "`SocialOutcome { quantity: 1_500.0, financial_proxy: 1_800.0, attribution: 0.80, deadweight: 0.25, displacement: 0.0 }.value() == 1_620_000.0`"
+        },
         {
           "name": "total_outcome_value",
           "signature": "total_outcome_value(outcomes: &[SocialOutcome]) -> f64",
@@ -745,16 +802,23 @@
         {
           "name": "meets_threshold",
           "signature": "meets_threshold(icer_value: f64, threshold: f64) -> bool",
-          "formula": "`icer_value < threshold` (strict comparison; an ICER exactly equal to the threshold does not clear it)",
+          "formula": "`icer_value < threshold` (strict comparison; an ICER exactly equal to the threshold does not clear it). **Illustrative screening check applicable only in the `TradeOff` quadrant (`ΔC > 0, ΔE > 0`):** a bare ratio loses the signs of `ΔC` and `ΔE` (outside `TradeOff`, use `incremental_cost_effectiveness_ratio::classify_quadrant` or NMB), and actual HTA appraisal committees (e.g. NICE under PMG36) weigh uncertainty and modifiers rather than applying a mechanical cutoff.",
           "returns_none_when": null,
           "example": "`meets_threshold(15_000.0, 20_000.0) == true`; `meets_threshold(36_000.0, 20_000.0) == false`"
         },
         {
           "name": "probability_cost_effective",
-          "signature": "probability_cost_effective(psa_draws: &[(f64, f64)",
+          "signature": "probability_cost_effective(psa_draws: &[(f64, f64)], lambda: f64) -> Option<f64>",
           "formula": "fraction of `psa_draws` (each a `(ΔC, ΔE)` pair) for which `ΔE × lambda − ΔC > 0` (net monetary benefit strictly positive; equivalent to `ICER < lambda` but avoids division so `ΔE` near zero cannot blow up the statistic)",
           "returns_none_when": "`psa_draws` is empty",
           "example": "71 draws of `(450.0, 0.03)` (NMB > 0) and 29 draws of `(450.0, 0.01)` (NMB < 0) at `lambda = 20_000.0` → `probability_cost_effective(&draws, 20_000.0) == Some(0.71)`"
+        },
+        {
+          "name": "ReferenceCaseChecklist::passes",
+          "signature": "ReferenceCaseChecklist::passes(&self) -> bool",
+          "formula": "`utilities_from_mandated_instrument && comparator_is_current_care_pathway && psa_reported`",
+          "returns_none_when": null,
+          "example": "a checklist with all three fields `true` → `.passes() == true`; with `comparator_is_current_care_pathway: false` → `.passes() == false`"
         },
         {
           "name": "recommend_routine_commissioning",
@@ -823,9 +887,9 @@
         {
           "name": "simulate_cohort",
           "signature": "simulate_cohort(initial_distribution: &[f64], transition_matrix: &[Vec<f64>], cost_per_cycle: &[f64], utility: &[f64], cycle_length_years: f64, cycles: usize, discount_rate: f64) -> Option<(f64, f64)>",
-          "formula": "runs `cycle_cost`/`cycle_qalys` on each cycle's state, discounts each cycle's values by `1 / (1 + discount_rate)^t`, sums both series, and advances the cohort via `advance_cohort` between cycles. Returns `(total_discounted_cost, total_discounted_qalys)`.",
+          "formula": "runs `cycle_cost`/`cycle_qalys` on each cycle's state (`t = 0..cycles`), discounts each cycle's values at start-of-cycle elapsed time in years `elapsed_years = t * cycle_length_years` using `1 / (1 + discount_rate)^elapsed_years`, sums both series, and advances the cohort via `advance_cohort` between cycles. `transition_matrix` and `cost_per_cycle` remain on the caller's per-cycle basis while `discount_rate` is an annual rate. Returns `(total_discounted_cost, total_discounted_qalys)`.",
           "returns_none_when": "`initial_distribution`, `transition_matrix`, `cost_per_cycle`, or `utility` have mismatched shapes (propagated from the three functions above).",
-          "example": "a 2-state Well/Dead model (`initial_distribution = [1.0, 0.0]`, `transition_matrix = [[0.9, 0.1], [0.0, 1.0]]`, `cost_per_cycle = [1_000.0, 0.0]`, `utility = [0.8, 0.0]`, `cycle_length_years = 1.0`, `cycles = 3`, `discount_rate = 0.035`) gives `total_discounted_cost ≈ 2_625.708_884_688_091` and `total_discounted_qalys ≈ 2.100_567_107_750_473_3` (verified by running the code, not hand-derived)."
+          "example": "a 2-state Well/Dead model (`initial_distribution = [1.0, 0.0]`, `transition_matrix = [[0.9, 0.1], [0.0, 1.0]]`, `cost_per_cycle = [1_000.0, 0.0]`, `utility = [0.8, 0.0]`, `cycle_length_years = 1.0`, `cycles = 3`, `discount_rate = 0.035`) gives `total_discounted_cost ≈ 2_625.708_884_688_091` and `total_discounted_qalys ≈ 2.100_567_107_750_473_3`. For a 1-state absorbing model (`[1.0]`, `[[1.0]]`, `cost_per_cycle = [100.0]`, `utility = [1.0]`, `cycle_length_years = 0.5`, `cycles = 2`, `discount_rate = 0.21`), elapsed times are `0.0` and `0.5` years (`1.21^0.5 = 1.1`), giving `total_discounted_cost = 100 + 100/1.1 ≈ 190.909_091` and `total_discounted_qalys = 0.5 + 0.5/1.1 ≈ 0.954_545`."
         }
       ]
     },
@@ -841,9 +905,9 @@
         {
           "name": "classify_quadrant",
           "signature": "classify_quadrant(delta_cost: f64, delta_effect: f64) -> CostEffectivenessQuadrant",
-          "formula": "Formula/rules (checked in this order): `delta_effect == 0.0` → `OnAxis`; else `delta_cost <= 0.0 && delta_effect > 0.0` → `Dominant`; else `delta_cost > 0.0 && delta_effect > 0.0` → `TradeOff`; else `delta_cost > 0.0` (with `delta_effect < 0.0`) → `Dominated`; else (`delta_cost <= 0.0 && delta_effect < 0.0`) → `SavingsForLoss`.",
+          "formula": "`delta_effect == 0.0` → `OnAxis`; else `delta_cost <= 0.0 && delta_effect > 0.0` → `Dominant`; else `delta_cost > 0.0 && delta_effect > 0.0` → `TradeOff`; else `delta_cost >= 0.0` (with `delta_effect < 0.0`) → `Dominated`; else (`delta_cost < 0.0 && delta_effect < 0.0`) → `SavingsForLoss`.",
           "returns_none_when": null,
-          "example": "`classify_quadrant(300_000.0, 25.0) == CostEffectivenessQuadrant::TradeOff`; `classify_quadrant(-50_000.0, 10.0) == CostEffectivenessQuadrant::Dominant`; `classify_quadrant(50_000.0, -5.0) == CostEffectivenessQuadrant::Dominated`; `classify_quadrant(300_000.0, 0.0) == CostEffectivenessQuadrant::OnAxis`"
+          "example": "`classify_quadrant(300_000.0, 25.0) == CostEffectivenessQuadrant::TradeOff`; `classify_quadrant(-50_000.0, 10.0) == CostEffectivenessQuadrant::Dominant`; `classify_quadrant(50_000.0, -5.0) == CostEffectivenessQuadrant::Dominated`; `classify_quadrant(0.0, -5.0) == CostEffectivenessQuadrant::Dominated`; `classify_quadrant(-50_000.0, -5.0) == CostEffectivenessQuadrant::SavingsForLoss`; `classify_quadrant(300_000.0, 0.0) == CostEffectivenessQuadrant::OnAxis`"
         },
         {
           "name": "icer",
@@ -862,7 +926,7 @@
         {
           "name": "adopt_at_threshold",
           "signature": "adopt_at_threshold(icer_value: f64, lambda: f64) -> bool",
-          "formula": "`icer_value < lambda` (strict comparison); only meaningful in the `TradeOff` quadrant — dominant and dominated options are decided by quadrant alone.",
+          "formula": "`icer_value < lambda` (strict comparison). **Applicable only in the `TradeOff` quadrant** (`ΔC > 0, ΔE > 0`): because a precomputed ratio loses the signs of `ΔC` and `ΔE`, calling this function on a ratio from `Dominated` or `SavingsForLoss` produces inverted decisions. Outside `TradeOff`, decide via `classify_quadrant` or sign-safe net monetary benefit (`willingness_to_pay_thresholds::adopt_by_nmb`).",
           "returns_none_when": null,
           "example": "`adopt_at_threshold(12_000.0, 20_000.0) == true`; `adopt_at_threshold(36_000.0, 20_000.0) == false`"
         }
@@ -933,9 +997,9 @@
         {
           "name": "adopt_by_icer",
           "signature": "adopt_by_icer(incremental_cost: f64, incremental_effect: f64, threshold: f64) -> Option<bool>",
-          "formula": "`icer(incremental_cost, incremental_effect) < threshold`",
-          "returns_none_when": "`incremental_effect == 0.0` (no ICER exists; use `adopt_by_nmb` instead, which is defined even at `incremental_effect == 0.0`)",
-          "example": "`adopt_by_icer(800.0, 0.05, 20_000.0) == Some(true)`"
+          "formula": "when `incremental_effect != 0.0`, evaluates the sign-safe equivalent of the threshold inequality: `threshold * incremental_effect - incremental_cost > 0.0` (i.e. `adopt_by_nmb(threshold, incremental_effect, incremental_cost)`). For `incremental_effect > 0.0`, this is equivalent to `incremental_cost / incremental_effect < threshold`; for `incremental_effect < 0.0`, dividing by a negative effect reverses the inequality, so adoption requires `incremental_cost / incremental_effect > threshold` (cost savings per unit of health lost must strictly exceed `threshold`). At exact indifference (`NMB == 0.0`), strict adoption returns `Some(false)`.",
+          "returns_none_when": "`incremental_effect == 0.0` (no ICER exists; use `adopt_by_nmb` instead, which is defined even at `incremental_effect == 0.0`).",
+          "example": "`adopt_by_icer(800.0, 0.05, 20_000.0) == Some(true)`; `adopt_by_icer(100.0, -1.0, 20_000.0) == Some(false)`; `adopt_by_icer(-30_000.0, -1.0, 20_000.0) == Some(true)`"
         },
         {
           "name": "adopt_by_nmb",
@@ -963,6 +1027,13 @@
       "upstream_topic": "health-economics-metrics/topics/dominance-and-efficiency-frontier.md",
       "functions": [
         {
+          "name": "Alternative::new",
+          "signature": "Alternative::new(name: &str, cost: f64, effect: f64) -> Self",
+          "formula": "constructs `Alternative { name: name.to_string(), cost, effect }`",
+          "returns_none_when": null,
+          "example": "`Alternative::new(\"SMS reminders\", 20_000.0, 2_000.0).cost == 20_000.0`"
+        },
+        {
           "name": "strictly_dominates",
           "signature": "strictly_dominates(a: &Alternative, b: &Alternative) -> bool",
           "formula": "`a.cost <= b.cost && a.effect >= b.effect && (a.cost < b.cost || a.effect > b.effect)`",
@@ -979,9 +1050,9 @@
         {
           "name": "efficiency_frontier",
           "signature": "efficiency_frontier(options: &[Alternative]) -> Vec<Alternative>",
-          "formula": null,
+          "formula": "Sorts `options` by increasing effect, then increasing cost, then lexicographically increasing `name` (treating `-0.0` and `+0.0` as equal), and collapses identical `(cost, effect)` coordinates to a single representative (the lexicographically smallest `name` among coinciding alternatives, ensuring permutation-invariant results). Then removes strictly dominated coordinates, and repeatedly removes extended-dominated interior coordinates (an interior point whose ICER over the previous frontier point strictly exceeds the ICER of the next point over it) until adjacent frontier ICERs are nondecreasing. Distinct collinear interior alternatives (equal adjacent ICERs) are retained.",
           "returns_none_when": null,
-          "example": "for `options = [Alternative::new(\"Do nothing\", 0.0, 0.0), Alternative::new(\"SMS reminders\", 20_000.0, 2_000.0), Alternative::new(\"Phone calls\", 120_000.0, 2_200.0), Alternative::new(\"SMS + AI triage\", 90_000.0, 3_500.0)]`, `efficiency_frontier(&options)` yields names `[\"Do nothing\", \"SMS reminders\", \"SMS + AI triage\"]` (Phone calls is strictly dominated)"
+          "example": "for `options = [Alternative::new(\"Do nothing\", 0.0, 0.0), Alternative::new(\"SMS reminders\", 20_000.0, 2_000.0), Alternative::new(\"Phone calls\", 120_000.0, 2_200.0), Alternative::new(\"SMS + AI triage\", 90_000.0, 3_500.0)]`, `efficiency_frontier(&options)` yields names `[\"Do nothing\", \"SMS reminders\", \"SMS + AI triage\"]` (Phone calls is strictly dominated); for `A(0, 0), B(100, 1), B2(100, 1), C(120, 2)`, returns `[\"A\", \"C\"]` with ICER `60.0`."
         },
         {
           "name": "frontier_icers",
@@ -998,7 +1069,7 @@
       "path": "src/qaly_shortfall_and_severity_modifiers.rs",
       "spec": "spec/qaly-shortfall-and-severity-modifiers.md",
       "title": "QALY Shortfall and Severity Modifiers",
-      "summary": "QALY shortfall measures how much future health a disease takes from patients compared to the general population. NICE uses it to apply **severity modifiers**: the sicker the population, the more each QALY gained is worth — up to 1.7× the standard threshold.",
+      "summary": "QALY shortfall measures how much future health a disease takes from patients compared to the general population. Under NICE's 2022 Technology Appraisals manual (PMG36), severity modifiers weight QALY gains by ×1.0, ×1.2, or ×1.7 alongside the applicable dated NICE threshold range (£20k–£30k pre-April 2026; £25k–£35k from April 2026 with committee judgment).",
       "upstream_topic": "health-economics-metrics/topics/qaly-shortfall-and-severity-modifiers.md",
       "functions": [
         {
@@ -1032,7 +1103,7 @@
         {
           "name": "effective_threshold",
           "signature": "effective_threshold(threshold: f64, severity_weight: f64) -> f64",
-          "formula": "`threshold × severity_weight`",
+          "formula": "`threshold × severity_weight` (under NICE's 2022 Technology Appraisals severity modifier rules; scales historical pre-April 2026 £20k–£30k bands to £24k–£36k at ×1.2 and £34k–£51k at ×1.7, and April 2026 PMG36 £25k–£35k bands illustratively to £30k–£42k and £42.5k–£59.5k, subject to appraisal committee judgment).",
           "returns_none_when": null,
           "example": "`effective_threshold(20_000.0, 1.2) == 24_000.0`; `effective_threshold(30_000.0, 1.7) == 51_000.0`"
         }
@@ -1086,6 +1157,13 @@
       "summary": "Perspective defines *whose* costs and benefits count in an economic analysis: the payer's, the provider's, or society's as a whole. The same intervention can look brilliant from one perspective and terrible from another, so every economic evaluation must declare its perspective up front — the perspective determines which line items exist.",
       "upstream_topic": "health-economics-metrics/topics/analysis-perspective.md",
       "functions": [
+        {
+          "name": "ImpactItem::included_in",
+          "signature": "ImpactItem::included_in(&self, perspective: Perspective) -> bool",
+          "formula": "returns `self.counts_for_payer`, `self.counts_for_provider`, or `self.counts_for_societal`, selected by matching `perspective`.",
+          "returns_none_when": null,
+          "example": "for `ImpactItem { amount: 300_000.0, counts_for_payer: false, counts_for_provider: false, counts_for_societal: true }`, `patient_time.included_in(Perspective::Payer) == false` and `patient_time.included_in(Perspective::Societal) == true`"
+        },
         {
           "name": "net_value_from_perspective",
           "signature": "net_value_from_perspective(items: &[ImpactItem], perspective: Perspective) -> f64",
@@ -1174,9 +1252,9 @@
         {
           "name": "annuity_present_value",
           "signature": "annuity_present_value(annual_benefit: f64, rate: f64, years: f64) -> f64",
-          "formula": "`annual_benefit * (1.0 - (1.0 + rate).powf(-years)) / rate`, except when `rate == 0.0`, which returns the r→0 limit `annual_benefit * years` instead (since the closed form is 0/0 at `rate = 0`)",
+          "formula": "over the financial domain `rate > -1.0`, evaluates `annual_benefit * -((-years * rate.ln_1p()).exp_m1()) / rate` (algebraically identical to `annual_benefit * (1.0 - (1.0 + rate).powf(-years)) / rate`, avoiding catastrophic cancellation when `|rate|` is very small), except when `rate == 0.0`, which returns the `r → 0` limit `annual_benefit * years`. For `rate <= -1.0` (outside the financial domain), IEEE-754 arithmetic yields `±inf` or `NaN`.",
           "returns_none_when": null,
-          "example": "`annuity_present_value(100_000.0, NICE_REFERENCE_RATE, 5.0) ≈ 451_505.0`; `annuity_present_value(100_000.0, 0.0, 5.0) == 500_000.0`"
+          "example": "`annuity_present_value(100_000.0, NICE_REFERENCE_RATE, 5.0) ≈ 451_505.0`; `annuity_present_value(100_000.0, 0.0, 5.0) == 500_000.0`; `annuity_present_value(100.0, 1e-16, 1.0) ≈ 100.0`"
         },
         {
           "name": "delayed_present_value",
@@ -1284,7 +1362,7 @@
         {
           "name": "adopt_at_threshold",
           "signature": "adopt_at_threshold(icer_in_threshold_currency: &Money<'static, iso::Currency>, threshold: &Money<'static, iso::Currency>) -> Result<bool, MoneyError>",
-          "formula": "`icer_in_threshold_currency.lt(threshold)` — `Ok(true)` (adopt) if the ICER is strictly less than the threshold, `Ok(false)` (reject) otherwise.",
+          "formula": "`icer_in_threshold_currency.lt(threshold)` — `Ok(true)` (adopt) if the ICER is strictly less than the threshold, `Ok(false)` (reject) otherwise. **Applicable only in the `TradeOff` quadrant (`ΔC > 0, ΔE > 0`)**: because a precomputed ICER drops the signs of `ΔC` and `ΔE`, verify the quadrant (or use sign-safe NMB) whenever incremental cost or effect may be non-positive.",
           "returns_none_when": "Err: `icer_in_threshold_currency` and `threshold` are in different currencies (by design: a caller that passes an unconverted ICER is caught, not silently miscompared).",
           "example": "`adopt_at_threshold(&Money::from_major(32_400, iso::GBP), &Money::from_major(34_000, iso::GBP)) == Ok(true)`; the same ICER converted at a market rate instead of PPP gives `Money::from_major(35_550, iso::GBP)`, and `adopt_at_threshold` on that value against the same threshold gives `Ok(false)`"
         }
@@ -1357,9 +1435,44 @@
       "upstream_topic": "health-economics-metrics/topics/sensitivity-analysis.md",
       "functions": [
         {
+          "name": "CodingAssistantCase::annual_benefit",
+          "signature": "CodingAssistantCase::annual_benefit(&self) -> f64",
+          "formula": "`developers * hours_saved_per_day * working_days_per_year * loaded_cost_per_hour`",
+          "returns_none_when": null,
+          "example": "base case (200, 0.5, 60.0, 220.0, 39.0) gives `annual_benefit() == 1_320_000.0`"
+        },
+        {
+          "name": "CodingAssistantCase::annual_cost",
+          "signature": "CodingAssistantCase::annual_cost(&self) -> f64",
+          "formula": "`developers * license_per_dev_per_month * 12.0`",
+          "returns_none_when": null,
+          "example": "base case gives `annual_cost() == 93_600.0`"
+        },
+        {
+          "name": "CodingAssistantCase::net_benefit",
+          "signature": "CodingAssistantCase::net_benefit(&self) -> f64",
+          "formula": "`annual_benefit() - annual_cost()`",
+          "returns_none_when": null,
+          "example": "base case gives `net_benefit() == 1_226_400.0`"
+        },
+        {
+          "name": "CodingAssistantCase::threshold_hours_saved_per_day",
+          "signature": "CodingAssistantCase::threshold_hours_saved_per_day(&self) -> Option<f64>",
+          "formula": "`annual_cost() / (developers * working_days_per_year * loaded_cost_per_hour)` (solves `net_benefit = 0` for `hours_saved_per_day`)",
+          "returns_none_when": "the benefit-per-hour-saved denominator (`developers * working_days_per_year * loaded_cost_per_hour`) is `0.0`",
+          "example": "base case gives `threshold_hours_saved_per_day().unwrap() * 60.0 ≈ 2.1` minutes/day (tolerance 0.05)"
+        },
+        {
+          "name": "OneWayResult::swing",
+          "signature": "OneWayResult::swing(&self) -> f64",
+          "formula": "`(result_at_high - result_at_low).abs()`",
+          "returns_none_when": null,
+          "example": "`OneWayResult { result_at_low: 170_400.0, result_at_high: 2_546_400.0 }.swing() == 2_376_000.0`"
+        },
+        {
           "name": "rank_by_swing",
-          "signature": "rank_by_swing(parameter_swings: &mut [(&str, f64)",
-          "formula": null,
+          "signature": "rank_by_swing(parameter_swings: &mut [(&str, f64)])",
+          "formula": "Sorts `(name, swing)` pairs in place, descending by swing (the tornado-diagram ordering, dominant parameter first). Non-comparable swings (NaN) are treated as equal rather than panicking.",
           "returns_none_when": null,
           "example": "given `[(\"license price\", 48_000.0), (\"time saved\", 2_376_000.0), (\"working days\", 240_000.0), (\"loaded cost\", 880_000.0)]`, after `rank_by_swing`, `swings[0].0 == \"time saved\"` and `swings[3].0 == \"license price\"`"
         }
@@ -1374,6 +1487,48 @@
       "summary": "PSA assigns a probability distribution to every uncertain parameter, samples them all simultaneously thousands of times (Monte Carlo), and reports the *probability* that an option is the best choice — instead of a single point estimate.",
       "upstream_topic": "health-economics-metrics/topics/probabilistic-sensitivity-analysis.md",
       "functions": [
+        {
+          "name": "Lcg::new",
+          "signature": "Lcg::new(seed: u64) -> Self",
+          "formula": "one LCG step applied to the seed (Knuth's MMIX constants, multiplier `6_364_136_223_846_793_005`, increment `1_442_695_040_888_963_407`), so consecutive seeds start from well-separated states.",
+          "returns_none_when": null,
+          "example": "`Lcg::new(42)` and a second `Lcg::new(42)` produce identical `next_uniform()` draws."
+        },
+        {
+          "name": "Lcg::next_uniform",
+          "signature": "Lcg::next_uniform(&mut self) -> f64",
+          "formula": "takes the top 53 bits of one LCG step (via `next_u64`) and scales by `2^-53`.",
+          "returns_none_when": null,
+          "example": "`rng.next_uniform()` for `Lcg::new(1)` lies in `[0.0, 1.0)`."
+        },
+        {
+          "name": "Lcg::uniform",
+          "signature": "Lcg::uniform(&mut self, low: f64, high: f64) -> f64",
+          "formula": "`low + (high - low) × next_uniform()`",
+          "returns_none_when": null,
+          "example": "`rng.uniform(3.0, 6.0)` for `Lcg::new(2)` lies in `[3.0, 6.0)`."
+        },
+        {
+          "name": "Lcg::normal",
+          "signature": "Lcg::normal(&mut self, mean: f64, sd: f64) -> f64",
+          "formula": "Box–Muller transform — `z = sqrt(-2 × ln(u1)) × cos(2π × u2)` for two independent uniforms `u1 ∈ (0,1]` (as `1 - next_uniform()`) and `u2 ∈ [0,1)`, then `mean + sd × z`.",
+          "returns_none_when": null,
+          "example": "sampling `rng.normal(350_000.0, 150_000.0)` 10,000 times from `Lcg::new(3)` gives a sample mean within `10_000.0` of `350_000.0`."
+        },
+        {
+          "name": "Lcg::gamma",
+          "signature": "Lcg::gamma(&mut self, shape: f64, scale: f64) -> f64",
+          "formula": "for finite `shape > 0.0` and finite `scale > 0.0`, uses the Marsaglia–Tsang method for `shape >= 1.0` (rejection sampling on a squeezed normal variate) and the boost identity `Gamma(shape) = Gamma(shape + 1) × U^(1/shape)` for `0.0 < shape < 1.0`, clamping extreme floating-point underflow to `f64::MIN_POSITIVE` so every valid draw is a strictly positive representable `f64`. Outside its domain (`shape <= 0.0`, `scale <= 0.0`, or non-finite), returns `f64::NAN` immediately without recursing or looping.",
+          "returns_none_when": null,
+          "example": "sampling `rng.gamma(16.0, 50_000.0)` 10,000 times from `Lcg::new(4)` gives a sample mean within `20_000.0` of `800_000.0` (`16 × 50_000`); `Lcg::new(42).gamma(1e-6, 1.0) > 0.0`; `Lcg::new(42).gamma(-1.0, 1.0).is_nan()`."
+        },
+        {
+          "name": "Lcg::gamma_mean_sd",
+          "signature": "Lcg::gamma_mean_sd(&mut self, mean: f64, sd: f64) -> Option<f64>",
+          "formula": "converts to shape/scale via `shape = (mean/sd)^2`, `scale = sd^2/mean`, then samples `gamma(shape, scale)`.",
+          "returns_none_when": "`mean` or `sd` is not strictly positive and finite, or if the derived `shape` or `scale` underflows to `0.0` or overflows to non-finite.",
+          "example": "`rng.gamma_mean_sd(800_000.0, 200_000.0)` for `Lcg::new(5)` returns `Some(x)` with `x > 0.0`; `rng.gamma_mean_sd(0.0, 200_000.0)` returns `None`."
+        },
         {
           "name": "net_monetary_benefit",
           "signature": "net_monetary_benefit(threshold: f64, effect: f64, cost: f64) -> f64",
@@ -1412,8 +1567,8 @@
         {
           "name": "simulate_migration_net_benefits",
           "signature": "simulate_migration_net_benefits(case: &MigrationCase, n: usize, seed: u64) -> Option<Vec<f64>>",
-          "formula": "for each of `n` draws, samples `cost ~ Gamma(cost_mean, cost_sd)`, `annual ~ Normal(benefit_mean, benefit_sd)`, `duration ~ Uniform(duration_low, duration_high)`, and computes `duration × annual − cost` (discounting omitted).",
-          "returns_none_when": "`case.cost_mean` or `case.cost_sd` is not strictly positive (propagated from `Lcg::gamma_mean_sd`).",
+          "formula": "validates `case.cost_mean` and `case.cost_sd` (and their derived Gamma `shape` and `scale`) up front before drawing, then for each of `n` draws samples `cost ~ Gamma(cost_mean, cost_sd)`, `annual ~ Normal(benefit_mean, benefit_sd)`, `duration ~ Uniform(duration_low, duration_high)`, and computes `duration × annual − cost` (discounting omitted).",
+          "returns_none_when": "`case.cost_mean` or `case.cost_sd` is not strictly positive and finite (or their derived `shape`/`scale` overflows or underflows), regardless of `n` — including when `n == 0`.",
           "example": "for the worked-example `MigrationCase`, `simulate_migration_net_benefits(&case, 10_000, 42)` gives a mean net benefit within `30_000.0` of `775_000.0` and calling it twice with the same `case`, `n`, and `seed` produces identical `Vec<f64>` results (determinism)."
         }
       ]
@@ -1476,9 +1631,16 @@
         {
           "name": "evsi_normal_approximation",
           "signature": "evsi_normal_approximation(evpi: f64, sample_size: f64, prior_equivalent_sample_size: f64) -> Option<f64>",
-          "formula": "`evpi × sample_size / (sample_size + prior_equivalent_sample_size)` — the closed-form normal approximation, valid for a single uncertain parameter under a (roughly) conjugate normal-normal model.",
+          "formula": "`evpi × sample_size / (sample_size + prior_equivalent_sample_size)` — a **heuristic** variance-reduction scaling rule, **not** an exact conjugate-normal EVSI formula. In a centered two-action conjugate normal-normal model (`NB ∈ {0, θ}`, `θ ~ N(0, σ²)`), exact EVSI scales with `sqrt(n / (n + n0))` (≈ 70.71% of EVPI when `n = n0`), whereas this heuristic returns `n / (n + n0)` (50%), which can flip a study-funding decision. Use `evsi_two_action_normal` for the two-action conjugate normal-normal model, or nested Monte Carlo / Gaussian approximation methods (e.g. Jalal & Alarid-Escudero, 2018) for general decision models.",
           "returns_none_when": "`sample_size + prior_equivalent_sample_size == 0.0` (the ratio is undefined).",
           "example": "`evsi_normal_approximation(1_200_000.0, 50.0, 75.0) == Some(480_000.0)`; `evsi_normal_approximation(1_200_000.0, 0.0, 0.0).is_none()`"
+        },
+        {
+          "name": "evsi_two_action_normal",
+          "signature": "evsi_two_action_normal(prior_mean: f64, prior_sd: f64, sample_size: f64, prior_equivalent_sample_size: f64) -> Option<f64>",
+          "formula": "Formula (exact two-action conjugate normal-normal EVSI; baseline net benefit `0`, intervention incremental net benefit `θ ~ Normal(prior_mean, prior_sd²)`, study of size `sample_size` with prior-equivalent sample size `prior_equivalent_sample_size = σ_data² / prior_sd²`): - When `sample_size == 0.0`, returns `Some(0.0)`. - Otherwise, preposterior mean standard deviation is `s = prior_sd × sqrt(sample_size / (sample_size + prior_equivalent_sample_size))`, and `EVSI = s × L(|prior_mean| / s)` where `L(z) = φ(z) − z × (1 − Φ(z))` is the standard normal linear loss integral (`φ` is the standard normal PDF, `Φ` is the standard normal CDF, computed via Abramowitz & Stegun 7.1.26 with absolute error `< 1.5e-7` and exact at `z = 0`).",
+          "returns_none_when": "`prior_sd <= 0.0`, `sample_size < 0.0`, or `prior_equivalent_sample_size <= 0.0`.",
+          "example": "centered case (`prior_mean = 0.0`, `prior_sd = 1.0`, `sample_size = 50.0`, `prior_equivalent_sample_size = 50.0`) gives `EVSI = (1 / sqrt(2π)) × sqrt(0.5) ≈ 0.282_094_792` (`70.71%` of `EVPI = 1 / sqrt(2π) ≈ 0.398_942_280`); off-center case (`prior_mean = 1.0`, `prior_sd = 1.0`, `sample_size = 10.0`, `prior_equivalent_sample_size = 10.0`) gives `EVSI ≈ 0.025_127_238` (`≈ 30.16%` of `EVPI ≈ 0.083_315_471`)."
         },
         {
           "name": "expected_net_benefit_of_sampling",
@@ -1505,6 +1667,13 @@
       "summary": "Benefits realization management (BRM) is the discipline of identifying, baselining, tracking, and *evidencing* that the benefits promised in a business case actually materialized after delivery. In UK public investment it lives inside HM Treasury's Green Book **Five Case Model**; in medicine, its cousin is post-market surveillance.",
       "upstream_topic": "health-economics-metrics/topics/benefits-realization.md",
       "functions": [
+        {
+          "name": "Benefit::realization_rate",
+          "signature": "Benefit::realization_rate(&self) -> Option<f64>",
+          "formula": "`self.realized / self.forecast` (delegates to `realization_rate(self.realized, self.forecast)`)",
+          "returns_none_when": "`self.forecast == 0.0`",
+          "example": "for `Benefit { forecast: 450_000.0, realized: 287_000.0, .. }`, `b.realization_rate() ≈ Some(0.64)`"
+        },
         {
           "name": "realization_rate",
           "signature": "realization_rate(realized: f64, forecast: f64) -> Option<f64>",
@@ -1725,22 +1894,29 @@
       "path": "src/referral_to_treatment.rs",
       "spec": "spec/referral-to-treatment.md",
       "title": "Referral to Treatment (RTT)",
-      "summary": "Referral to treatment is the elapsed time from a GP's referral to the start of consultant-led treatment. The NHS Constitution sets the standard: **92% of patients should start treatment within 18 weeks**.",
+      "summary": "Referral to treatment is the elapsed time from a GP's referral to the start of consultant-led treatment. The NHS Constitution sets the operational standard on incomplete pathways (patients still waiting at the reporting date): at least 92% should have been waiting less than 18 weeks.",
       "upstream_topic": "health-economics-metrics/topics/referral-to-treatment.md",
       "functions": [
+        {
+          "name": "incomplete_pathway_performance_percent",
+          "signature": "incomplete_pathway_performance_percent(waiting_within_18_weeks: f64, total_incomplete_pathways: f64) -> Option<f64>",
+          "formula": "`waiting_within_18_weeks / total_incomplete_pathways × 100`",
+          "returns_none_when": "`total_incomplete_pathways == 0.0`",
+          "example": "`incomplete_pathway_performance_percent(4_600.0, 5_000.0) == Some(92.0)`; `incomplete_pathway_performance_percent(60.0, 100.0) == Some(60.0)`"
+        },
         {
           "name": "rtt_performance_percent",
           "signature": "rtt_performance_percent(treated_within_18_weeks: f64, total_treated: f64) -> Option<f64>",
           "formula": "`treated_within_18_weeks / total_treated × 100`",
           "returns_none_when": "`total_treated == 0.0`",
-          "example": "`rtt_performance_percent(4_600.0, 5_000.0) == Some(92.0)`"
+          "example": "`rtt_performance_percent(95.0, 100.0) == Some(95.0)`"
         },
         {
           "name": "meets_rtt_standard",
           "signature": "meets_rtt_standard(performance_percent: f64) -> bool",
-          "formula": "`performance_percent >= RTT_STANDARD_PERCENT` (exactly 92% meets the standard)",
+          "formula": "`performance_percent >= RTT_STANDARD_PERCENT` (exactly 92% meets the standard). Intended for incomplete-pathway performance from `incomplete_pathway_performance_percent`.",
           "returns_none_when": null,
-          "example": "`meets_rtt_standard(92.0) == true`; `meets_rtt_standard(91.9) == false`"
+          "example": "`meets_rtt_standard(92.0) == true`; `meets_rtt_standard(91.9) == false`; `meets_rtt_standard(60.0) == false`"
         },
         {
           "name": "waiting_health_cost_qalys",
@@ -2351,6 +2527,13 @@
       "upstream_topic": "health-economics-metrics/topics/workforce-retention.md",
       "functions": [
         {
+          "name": "CostPerLeaver::total",
+          "signature": "CostPerLeaver::total(&self) -> f64",
+          "formula": "`recruitment + onboarding_ramp + vacancy_cover`",
+          "returns_none_when": null,
+          "example": "`CostPerLeaver { recruitment: 4_500.0, onboarding_ramp: 6_000.0, vacancy_cover: 8_000.0 }.total() == 18_500.0`"
+        },
+        {
           "name": "vacancy_cover_cost",
           "signature": "vacancy_cover_cost(agency_premium_per_month: f64, vacancy_months: f64, wte_fraction_covered: f64) -> f64",
           "formula": "`agency_premium_per_month * vacancy_months * wte_fraction_covered`",
@@ -2409,6 +2592,20 @@
           "formula": "`staff_count * hours_saved_per_shift * shifts_per_week * weeks_per_year`",
           "returns_none_when": null,
           "example": "`annual_hours_saved(100.0, 0.5, 5.0, 46.0) == 11_500.0`"
+        },
+        {
+          "name": "TimeAllocation::hours",
+          "signature": "TimeAllocation::hours(&self, total_hours: f64) -> f64",
+          "formula": "`total_hours * self.fraction`",
+          "returns_none_when": null,
+          "example": "for `TimeAllocation { category: CashReleasing, fraction: 0.20, hourly_rate: 35.0 }`, `slice.hours(11_500.0) == 2_300.0`"
+        },
+        {
+          "name": "TimeAllocation::value",
+          "signature": "TimeAllocation::value(&self, total_hours: f64) -> f64",
+          "formula": "`0.0` if `self.category == SavingCategory::NoBenefit`; otherwise `self.hours(total_hours) * self.hourly_rate`",
+          "returns_none_when": null,
+          "example": "for `TimeAllocation { category: CashReleasing, fraction: 0.20, hourly_rate: 35.0 }`, `cash.value(11_500.0) == 80_500.0`; for a `NoBenefit` slice, `slack.value(11_500.0) == 0.0` regardless of `hourly_rate`"
         },
         {
           "name": "category_value",
@@ -2838,6 +3035,13 @@
       "summary": "RE-AIM — Reach, Effectiveness, Adoption, Implementation, Maintenance — is the standard framework for judging the *population* impact of an intervention. Its central arithmetic: **public-health impact ≈ reach × effectiveness**.",
       "upstream_topic": "health-economics-metrics/topics/reach-and-equity.md",
       "functions": [
+        {
+          "name": "Stratum::impact",
+          "signature": "Stratum::impact(&self) -> f64",
+          "formula": "`self.reach × self.effectiveness`",
+          "returns_none_when": null,
+          "example": "`Stratum { reach: 0.22, effectiveness: 0.02 }.impact() == 0.0044`"
+        },
         {
           "name": "reach",
           "signature": "reach(participants: f64, eligible_population: f64) -> Option<f64>",
@@ -3353,9 +3557,9 @@
         {
           "name": "auroc",
           "signature": "auroc(positive_scores: &[f64], negative_scores: &[f64]) -> Option<f64>",
-          "formula": "exact pairwise computation of `P(a random positive scores above a random negative)`, with ties (within a `1e-9` tolerance) counting as 0.5; normalized by `positive_scores.len() * negative_scores.len()`.",
+          "formula": "exact Mann–Whitney U / Hanley–McNeil computation of `P(a random positive scores above a random negative)`, with exact ties (treating `-0.0` and `+0.0` as equal; no arbitrary absolute tie tolerance) counting as `0.5`, normalized by `positive_scores.len() * negative_scores.len()`. Implemented via an `O((n + m) log(n + m))` sorted rank sweep using `f64::total_cmp` (invariant under strictly positive rescaling).",
           "returns_none_when": "`positive_scores` is empty or `negative_scores` is empty.",
-          "example": "`auroc(&[0.9, 0.8], &[0.2, 0.1]) == Some(1.0)`; `auroc(&[0.5, 0.5], &[0.5, 0.5]) == Some(0.5)`"
+          "example": "`auroc(&[0.9, 0.8], &[0.2, 0.1]) == Some(1.0)`; `auroc(&[0.5, 0.5], &[0.5, 0.5]) == Some(0.5)`; `auroc(&[5e-10], &[0.0]) == Some(1.0)`"
         }
       ]
     },
@@ -3467,6 +3671,13 @@
       "summary": "AI ROI is the measurable P&L return attributable to AI initiatives. The sobering benchmark: MIT's 2025 \"`GenAI` Divide\" research found that despite $30–40B of enterprise `GenAI` investment, ~95% of pilots showed no measurable P&L return — and the successful 5% shared identifiable habits: a baseline, an owner, and a budget line.",
       "upstream_topic": "health-economics-metrics/topics/ai-return-on-investment.md",
       "functions": [
+        {
+          "name": "AiCostStack::total",
+          "signature": "AiCostStack::total(&self) -> f64",
+          "formula": "`licences_and_inference + integration + data_readiness + evaluation + workflow_redesign + governance_and_assurance`",
+          "returns_none_when": null,
+          "example": "for `AiCostStack { licences_and_inference: 30_000.0, integration: 40_000.0, data_readiness: 20_000.0, evaluation: 10_000.0, workflow_redesign: 15_000.0, governance_and_assurance: 5_000.0 }`, `stack.total() == 120_000.0`"
+        },
         {
           "name": "ai_roi",
           "signature": "ai_roi(attributable_benefit: f64, total_ai_cost: f64) -> Option<f64>",
@@ -3742,7 +3953,7 @@
         {
           "name": "space_rule_satisfied",
           "signature": "space_rule_satisfied(metrics: &[SpaceMetric]) -> bool",
-          "formula": null,
+          "formula": "Rule: the metric set covers at least 3 distinct dimensions AND includes at least 1 `Perceptual` metric AND at least 1 `System` metric.",
           "returns_none_when": null,
           "example": "a design of `[Efficiency/System, Satisfaction/Perceptual, Performance/System]` gives `space_rule_satisfied(&metrics) == true`; a telemetry-only design of `[Activity/System, Efficiency/System, Performance/System]` gives `false`"
         },
@@ -3892,6 +4103,13 @@
       "upstream_topic": "health-economics-metrics/topics/wsjf-and-cd3.md",
       "functions": [
         {
+          "name": "Feature::cd3",
+          "signature": "Feature::cd3(&self) -> Option<f64>",
+          "formula": "`cost_of_delay_per_week / duration_weeks`",
+          "returns_none_when": "`duration_weeks == 0.0`",
+          "example": "`Feature { cost_of_delay_per_week: 12_000.0, duration_weeks: 2.0 }.cd3() == Some(6_000.0)`"
+        },
+        {
           "name": "cd3",
           "signature": "cd3(cost_of_delay_per_week: f64, duration_weeks: f64) -> Option<f64>",
           "formula": "`cost_of_delay_per_week / duration_weeks`",
@@ -3915,7 +4133,7 @@
         {
           "name": "sequence_by_cd3",
           "signature": "sequence_by_cd3(features: &[Feature]) -> Vec<Feature>",
-          "formula": null,
+          "formula": "Sorts a copy of `features` by descending `cd3()`, treating a `None` CD3 (zero duration) as `+∞` so zero-duration items sort first. Under a shared, fixed capacity this is the mathematically optimal sequence for minimizing `total_delay_cost`.",
           "returns_none_when": null,
           "example": "for `a`, `b`, `c` as above (CD3 scores 3,000 / 6,000 / 5,000), `sequence_by_cd3(&[a, b, c]) == vec![b, c, a]`"
         },
@@ -3983,6 +4201,27 @@
       "summary": "TCO is the full cost of a system over its life: acquisition or build, integration, operation, maintenance, support, training, and decommissioning. The uncomfortable baseline: maintenance is 50–80% of software TCO — roughly three-quarters of lifetime cost arrives *after* launch.",
       "upstream_topic": "health-economics-metrics/topics/total-cost-of-ownership.md",
       "functions": [
+        {
+          "name": "TcoProfile::undiscounted_tco",
+          "signature": "TcoProfile::undiscounted_tco(&self) -> f64",
+          "formula": "`initial_cost + integration_and_training + annual_run_cost * horizon_years + decommission_cost`",
+          "returns_none_when": null,
+          "example": "for `TcoProfile { initial_cost: 250_000.0, integration_and_training: 180_000.0, annual_run_cost: 120_000.0, horizon_years: 5, decommission_cost: 60_000.0 }`, `undiscounted_tco() == 1_090_000.0`"
+        },
+        {
+          "name": "TcoProfile::discounted_tco",
+          "signature": "TcoProfile::discounted_tco(&self, discount_rate: f64) -> f64",
+          "formula": "`initial_cost + integration_and_training + Σ_{t=1}^{horizon_years} annual_run_cost / (1 + discount_rate)^t + decommission_cost / (1 + discount_rate)^horizon_years`",
+          "returns_none_when": null,
+          "example": "`saas.discounted_tco(0.0) == saas.undiscounted_tco()`, and `saas.discounted_tco(0.035) < saas.undiscounted_tco()`"
+        },
+        {
+          "name": "TcoProfile::initial_cost_share",
+          "signature": "TcoProfile::initial_cost_share(&self) -> Option<f64>",
+          "formula": "`initial_cost / undiscounted_tco()`",
+          "returns_none_when": "`undiscounted_tco() == 0.0`",
+          "example": "for the in-house build profile (`initial_cost: 900_000.0`, `undiscounted_tco() == 2_030_000.0`), `initial_cost_share() ≈ Some(0.44)` (tolerance 0.005)"
+        },
         {
           "name": "tco_advantage",
           "signature": "tco_advantage(a: &TcoProfile, b: &TcoProfile) -> f64",
@@ -4055,6 +4294,13 @@
       "upstream_topic": "health-economics-metrics/topics/cloud-unit-economics.md",
       "functions": [
         {
+          "name": "CloudSpend::total",
+          "signature": "CloudSpend::total(&self) -> f64",
+          "formula": "`self.compute + self.data + self.shared_platform`",
+          "returns_none_when": null,
+          "example": "for `CloudSpend { compute: 30_000.0, data: 18_000.0, shared_platform: 14_000.0 }`, `spend.total() == 62_000.0`"
+        },
+        {
           "name": "unit_cost",
           "signature": "unit_cost(total_allocated_cost: f64, units_delivered: f64) -> Option<f64>",
           "formula": "`total_allocated_cost / units_delivered`",
@@ -4089,9 +4335,9 @@
         {
           "name": "allocate_by_shares",
           "signature": "allocate_by_shares(total: Money<'static, iso::Currency>, shares: &[u32]) -> Result<Vec<Money<'static, iso::Currency>>, MoneyError>",
-          "formula": "each recipient first receives `floor(total_minor_units × share / sum(shares))` minor units, then any leftover minor units are distributed one at a time to the recipients with the largest fractional remainder. Guarantee: `sum(parts) == total`, always, regardless of how unevenly `total` divides among `shares`.",
-          "returns_none_when": "Err: `rusty-money`'s internal allocation fails (for example, on arithmetic overflow). It does **not** return an error merely because `total` doesn't divide evenly among `shares` — that case is exactly what the largest remainder method handles correctly.",
-          "example": "`allocate_by_shares(Money::from_major(100, iso::USD), &[1, 1, 1])` returns 3 parts whose sum equals `Money::from_major(100, iso::USD)` exactly (even though $100.00 ÷ 3 does not divide evenly); which specific recipient receives the leftover cent is an internal tie-break detail of `Money::allocate`, not part of the contract."
+          "formula": "1. Convert `total` to exact minor units `total_minor = total.amount() × 10^exponent` using the currency's ISO 4217 minor-unit exponent (`0` for JPY, `2` for USD/GBP/EUR, `3` for BHD/KWD, etc.). Require `total_minor` to be an exact integer (no fractional sub-minor-unit residue). 2. For each recipient `i`, compute exact magnitude quota `base_i = floor(|total_minor| × share_i / sum(shares))` and exact remainder numerator `rem_i = (|total_minor| × share_i) mod sum(shares)`. 3. Distribute the `leftover = |total_minor| − sum(base_i)` remaining minor units — one minor unit each — to the recipients with the largest `rem_i`. Deterministic tie-breaking rule: when two recipients have identical fractional remainders (`rem_a == rem_b`), the recipient with the smaller index in `shares` receives the unit first. Zero-share recipients always have `rem_i == 0` and always receive zero. 4. Apply the sign of `total` (so negative refunds satisfy `allocate_by_shares(-total, shares) == -allocate_by_shares(total, shares)`). Guarantee: `sum(parts) == total` exactly for every `Ok(parts)`.",
+          "returns_none_when": "Err: `shares` is empty, `sum(shares) == 0`, or `total` has a fractional minor-unit component (e.g. USD `0.019`, which is not an exact number of cents — callers must round explicitly with their chosen rounding rule before allocating).; scaling `total` into minor units overflows `Decimal`.",
+          "example": "`allocate_by_shares(Money::from_major(100, iso::USD), &[1, 1, 1])` returns `Ok([Money($33.34), Money($33.33), Money($33.33)])` whose sum equals `Money::from_major(100, iso::USD)` exactly; `allocate_by_shares(Money::from_minor(1, iso::USD), &[1, 9])` returns `Ok([Money($0.00), Money($0.01)])`."
         }
       ]
     },

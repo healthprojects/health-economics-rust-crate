@@ -62,8 +62,16 @@ fn edge_exact_none_conditions_of_every_option_function() {
     assert!(rr::readmission_rate_percent(10.0, 0.0).is_none());
     // observed_vs_expected: zero expected count is undefined.
     assert!(rr::observed_vs_expected(10.0, 0.0).is_none());
-    // rtt_performance_percent: nobody treated is undefined.
+    // rtt_performance_percent & incomplete_pathway_performance_percent: zero denominators are undefined.
     assert!(rtt::rtt_performance_percent(0.0, 0.0).is_none());
+    assert!(rtt::incomplete_pathway_performance_percent(0.0, 0.0).is_none());
+    // Official NHS 92% standard uses incomplete pathways: 95/100 completed vs 60/100 incomplete -> fails.
+    assert_eq!(rtt::rtt_performance_percent(95.0, 100.0), Some(95.0));
+    let official = rtt::incomplete_pathway_performance_percent(60.0, 100.0).unwrap();
+    assert!((official - 60.0).abs() < 1e-9);
+    assert!(!rtt::meets_rtt_standard(official));
+    let exact_92 = rtt::incomplete_pathway_performance_percent(4_600.0, 5_000.0).unwrap();
+    assert!(rtt::meets_rtt_standard(exact_92));
     // longest_stage: empty pathway has no longest stage.
     assert!(rtt::longest_stage(&[]).is_none());
     // PSA summary statistics: empty draw sets are undefined.
@@ -103,11 +111,21 @@ fn edge_gamma_mean_sd_none_condition() {
     assert!(rng.gamma_mean_sd(0.0, 0.0).is_none());
     // Strictly positive parameters are defined and yield a positive draw.
     assert!(rng.gamma_mean_sd(800_000.0, 200_000.0).unwrap() > 0.0);
+    // Boundary/domain checks for Lcg::gamma and Lcg::gamma_mean_sd.
+    assert!(psa::Lcg::new(42).gamma(1e-6, 1.0) > 0.0);
+    assert!(rng.gamma(0.0, 1.0).is_nan());
+    assert!(rng.gamma(-5.0, 1.0).is_nan());
+    assert!(rng.gamma(f64::INFINITY, 1.0).is_nan());
+    assert!(rng.gamma(1.0, 0.0).is_nan());
+    assert!(rng.gamma(1.0, f64::INFINITY).is_nan());
+    assert!(rng.gamma_mean_sd(1.0, 1e200).is_none());
+    assert!(rng.gamma_mean_sd(1e200, 1.0).is_none());
+    assert!(rng.gamma_mean_sd(1e-100, 1e-180).is_none());
+    assert!(rng.gamma_mean_sd(1e100, 1e180).is_none());
 }
 
-// Locks down: simulate_migration_net_benefits is None on non-positive Gamma cost
-// parameters when at least one draw is requested — but n = 0 returns Some(empty)
-// even with invalid parameters, because the sampler is never invoked (as coded).
+// Locks down: simulate_migration_net_benefits validates cost parameters up front
+// and returns None on non-positive Gamma cost parameters even when n = 0.
 #[test]
 fn edge_simulate_migration_none_condition_and_n_zero() {
     let bad = psa::MigrationCase {
@@ -119,11 +137,8 @@ fn edge_simulate_migration_none_condition_and_n_zero() {
         duration_high: 6.0,
     };
     assert!(psa::simulate_migration_net_benefits(&bad, 1, 42).is_none());
-    // n = 0 short-circuits: Some(vec![]) even with the invalid case.
-    assert_eq!(
-        psa::simulate_migration_net_benefits(&bad, 0, 42),
-        Some(vec![])
-    );
+    // Validation runs before the draw loop, so n = 0 still returns None for invalid parameters.
+    assert!(psa::simulate_migration_net_benefits(&bad, 0, 42).is_none());
     let good = psa::MigrationCase {
         cost_mean: 800_000.0,
         cost_sd: 200_000.0,

@@ -265,14 +265,23 @@ impl Lcg {
     /// right-skewed. For the mean/sd parameterization used in worked
     /// examples, see [`Lcg::gamma_mean_sd`].
     ///
+    /// For valid finite `shape > 0.0` and `scale > 0.0`, draws are guaranteed
+    /// strictly positive representable `f64` values (extreme floating-point
+    /// underflow for tiny shapes or scales is clamped to
+    /// [`f64::MIN_POSITIVE`]). Invalid parameters (`shape <= 0.0`,
+    /// `scale <= 0.0`, or non-finite) return `f64::NAN` immediately without
+    /// recursing or looping.
+    ///
     /// # Arguments
     ///
-    /// * `shape` — Gamma shape parameter k > 0.
-    /// * `scale` — Gamma scale parameter θ > 0 (mean = k·θ, variance = k·θ²).
+    /// * `shape` — Gamma shape parameter k > 0 (finite).
+    /// * `scale` — Gamma scale parameter θ > 0 (finite; mean = k·θ,
+    ///   variance = k·θ²).
     ///
     /// # Returns
     ///
-    /// One Gamma(shape, scale) sample (> 0 for valid parameters).
+    /// One Gamma(shape, scale) sample (`> 0.0` for valid finite positive
+    /// parameters; `f64::NAN` outside that domain).
     ///
     /// # Examples
     ///
@@ -283,13 +292,22 @@ impl Lcg {
     /// let mut rng = Lcg::new(4);
     /// let m: f64 = (0..10_000).map(|_| rng.gamma(16.0, 50_000.0)).sum::<f64>() / 10_000.0;
     /// assert!((m - 800_000.0).abs() < 20_000.0);
+    ///
+    /// // Extreme tiny shape stays strictly positive; invalid shape returns NaN.
+    /// assert!(Lcg::new(42).gamma(1e-6, 1.0) > 0.0);
+    /// assert!(Lcg::new(42).gamma(-1.0, 1.0).is_nan());
     /// ```
     pub fn gamma(&mut self, shape: f64, scale: f64) -> f64 {
+        if !(shape > 0.0 && shape.is_finite() && scale > 0.0 && scale.is_finite()) {
+            return f64::NAN;
+        }
         if shape < 1.0 {
-            // Marsaglia–Tsang only covers shape ≥ 1; for shape < 1 use the
+            // Marsaglia–Tsang only covers shape ≥ 1; for 0 < shape < 1 use the
             // boost identity Gamma(shape) = Gamma(shape + 1) × U^(1/shape).
+            // Clamp extreme underflow to `f64::MIN_POSITIVE` so valid finite
+            // parameters always yield a strictly positive representable `f64`.
             let u = self.next_uniform().max(f64::MIN_POSITIVE);
-            return self.gamma(shape + 1.0, scale) * u.powf(1.0 / shape);
+            return (self.gamma(shape + 1.0, scale) * u.powf(1.0 / shape)).max(f64::MIN_POSITIVE);
         }
         // Marsaglia–Tsang constants: shift = k − 1/3 and tail_scale = 1/√(9·shift)
         // define the squeeze transformation squeeze = (1 + tail_scale·normal_sample)³.
@@ -312,7 +330,7 @@ impl Lcg {
                 || accept.ln()
                     < 0.5 * normal_sample * normal_sample + shift * (1.0 - squeeze + squeeze.ln())
             {
-                return shift * squeeze * scale;
+                return (shift * squeeze * scale).max(f64::MIN_POSITIVE);
             }
         }
     }
@@ -325,13 +343,14 @@ impl Lcg {
     ///
     /// # Arguments
     ///
-    /// * `mean` — desired distribution mean (> 0), e.g. £800,000.
-    /// * `sd` — desired standard deviation (> 0), e.g. £200,000.
+    /// * `mean` — desired distribution mean (> 0, finite), e.g. £800,000.
+    /// * `sd` — desired standard deviation (> 0, finite), e.g. £200,000.
     ///
     /// # Returns
     ///
     /// `Some(sample)`, or `None` when `mean` or `sd` is not strictly positive
-    /// (shape/scale would be undefined).
+    /// and finite, or when the derived shape/scale overflows or underflows to
+    /// zero.
     ///
     /// # Examples
     ///
@@ -347,15 +366,23 @@ impl Lcg {
     /// assert!(rng.gamma_mean_sd(0.0, 200_000.0).is_none());
     /// ```
     pub fn gamma_mean_sd(&mut self, mean: f64, sd: f64) -> Option<f64> {
-        if mean <= 0.0 || sd <= 0.0 {
-            None
-        } else {
-            // Method of moments: mean = shape × scale, var = shape × scale²
-            // ⇒ shape = (mean/sd)², scale = sd²/mean.
-            let shape = (mean / sd).powi(2);
-            let scale = sd * sd / mean;
-            Some(self.gamma(shape, scale))
-        }
+        let (shape, scale) = gamma_shape_scale(mean, sd)?;
+        Some(self.gamma(shape, scale))
+    }
+}
+
+fn gamma_shape_scale(mean: f64, sd: f64) -> Option<(f64, f64)> {
+    if !(mean > 0.0 && mean.is_finite() && sd > 0.0 && sd.is_finite()) {
+        return None;
+    }
+    // Method of moments: mean = shape × scale, var = shape × scale²
+    // ⇒ shape = (mean/sd)², scale = sd²/mean.
+    let shape = (mean / sd).powi(2);
+    let scale = sd * sd / mean;
+    if shape > 0.0 && shape.is_finite() && scale > 0.0 && scale.is_finite() {
+        Some((shape, scale))
+    } else {
+        None
     }
 }
 
@@ -599,7 +626,9 @@ pub struct MigrationCase {
 /// # Returns
 ///
 /// `Some(vec of n net-benefit draws in £)`, or `None` when the Gamma cost
-/// parameters (`cost_mean`, `cost_sd`) are not strictly positive.
+/// parameters (`cost_mean`, `cost_sd`) are not strictly positive and finite
+/// (or their derived shape/scale overflows or underflows), including when
+/// `n == 0`.
 ///
 /// # Examples
 ///
@@ -631,12 +660,13 @@ pub fn simulate_migration_net_benefits(
     n: usize,
     seed: u64,
 ) -> Option<Vec<f64>> {
+    let (shape, scale) = gamma_shape_scale(case.cost_mean, case.cost_sd)?;
     let mut rng = Lcg::new(seed);
     let mut draws = Vec::with_capacity(n);
     for _ in 0..n {
         // One joint parameter sample θ per draw: all three parameters vary
         // simultaneously (the essence of PSA vs one-way sensitivity).
-        let cost = rng.gamma_mean_sd(case.cost_mean, case.cost_sd)?;
+        let cost = rng.gamma(shape, scale);
         let annual = rng.normal(case.benefit_mean, case.benefit_sd);
         let duration = rng.uniform(case.duration_low, case.duration_high);
         draws.push(duration * annual - cost);
@@ -832,12 +862,72 @@ mod tests {
         }
     }
 
-    // Edge cases: empty draw sets leave every summary statistic undefined.
+    // Edge cases: empty draw sets or mismatched option lengths leave summaries undefined.
     #[test]
     fn empty_draws_yield_none() {
         assert!(mean(&[]).is_none());
         assert!(probability_positive(&[]).is_none());
         assert!(percentile(&[], 50.0).is_none());
         assert!(ceac(&[]).is_none());
+        let empty: [f64; 0] = [];
+        assert!(ceac(&[&empty]).is_none());
+        assert!(ceac(&[&[1.0, 2.0], &[1.0]]).is_none());
+    }
+
+    /// Audit witnesses: tiny positive Gamma shape does not underflow to zero,
+    /// invalid/non-finite shapes and scales return NaN without recursing, and
+    /// `simulate_migration_net_benefits` validates cost parameters even when `n == 0`.
+    #[test]
+    fn gamma_boundaries_underflow_and_zero_draw_validation() {
+        // Audit underflow witness: seed 42 with shape = 1e-6, scale = 1.0 stays strictly positive.
+        let mut rng = Lcg::new(42);
+        let tiny = rng.gamma(1e-6, 1.0);
+        assert!(tiny > 0.0 && tiny.is_finite(), "got {tiny}");
+        assert_eq!(tiny, f64::MIN_POSITIVE);
+
+        // Many unit-shape draws stay strictly positive and exercise the
+        // Marsaglia–Tsang `squeeze <= 0.0` proposal-rejection guard.
+        let mut unit_rng = Lcg::new(1);
+        for _ in 0..2_000 {
+            let sample = unit_rng.gamma(1.0, 1.0);
+            assert!(sample > 0.0 && sample.is_finite());
+        }
+
+        // Invalid domain returns NaN immediately (no recursion or infinite loop).
+        let mut rng = Lcg::new(42);
+        assert!(rng.gamma(0.0, 1.0).is_nan());
+        assert!(rng.gamma(-10_000.0, 1.0).is_nan());
+        assert!(rng.gamma(f64::INFINITY, 1.0).is_nan());
+        assert!(rng.gamma(f64::NAN, 1.0).is_nan());
+        assert!(rng.gamma(1.0, 0.0).is_nan());
+        assert!(rng.gamma(1.0, -2.0).is_nan());
+        assert!(rng.gamma(1.0, f64::INFINITY).is_nan());
+
+        // `gamma_mean_sd` rejects non-positive, non-finite, and overflowing/underflowing params.
+        assert!(rng.gamma_mean_sd(0.0, 100.0).is_none());
+        assert!(rng.gamma_mean_sd(f64::INFINITY, 100.0).is_none());
+        assert!(rng.gamma_mean_sd(100.0, 0.0).is_none());
+        assert!(rng.gamma_mean_sd(100.0, f64::INFINITY).is_none());
+        assert!(rng.gamma_mean_sd(1.0, 1e200).is_none()); // shape underflows to 0.0
+        assert!(rng.gamma_mean_sd(1e200, 1.0).is_none()); // shape overflows to +inf
+        assert!(rng.gamma_mean_sd(1e-100, 1e-180).is_none()); // scale underflows to 0.0
+        assert!(rng.gamma_mean_sd(1e100, 1e180).is_none()); // scale overflows to +inf
+
+        // Zero draws with invalid cost parameters must still return None.
+        let bad_case = MigrationCase {
+            cost_mean: 0.0,
+            cost_sd: 200_000.0,
+            benefit_mean: 350_000.0,
+            benefit_sd: 150_000.0,
+            duration_low: 3.0,
+            duration_high: 6.0,
+        };
+        assert!(simulate_migration_net_benefits(&bad_case, 0, 42).is_none());
+        assert!(simulate_migration_net_benefits(&bad_case, 1, 42).is_none());
+        // Valid cost parameters with zero draws return Some(vec![]).
+        assert_eq!(
+            simulate_migration_net_benefits(&worked_example(), 0, 42),
+            Some(vec![])
+        );
     }
 }

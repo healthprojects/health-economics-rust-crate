@@ -17,7 +17,7 @@ Run the same checks CI runs (format, clippy, tests, doctests, docs):
 ```sh
 make ci                                     # runs bin/ci
 make check-spec-coverage                    # all specs are implemented and indexed
-make ci-minimum-supported-rust-version    # MSRV (1.98) and the next release
+make ci-minimum-supported-rust-version    # MSRV (1.99) and the next release
 make test-coverage                               # 100% line/function/region coverage
 ```
 

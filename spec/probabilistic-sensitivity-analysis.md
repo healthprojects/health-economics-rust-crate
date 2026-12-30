@@ -50,20 +50,29 @@ design so the same seed always reproduces the same draw sequence.
 
 ### `Lcg::gamma(&mut self, shape: f64, scale: f64) -> f64`
 
-- Formula: Marsaglia–Tsang method for `shape >= 1.0` (rejection sampling on a
-  squeezed normal variate); for `shape < 1.0` uses the boost identity
-  `Gamma(shape) = Gamma(shape + 1) × U^(1/shape)`.
-- Total function: never returns `None`; result is `> 0` for valid
-  parameters.
+- Formula: for finite `shape > 0.0` and finite `scale > 0.0`, uses the
+  Marsaglia–Tsang method for `shape >= 1.0` (rejection sampling on a
+  squeezed normal variate) and the boost identity
+  `Gamma(shape) = Gamma(shape + 1) × U^(1/shape)` for `0.0 < shape < 1.0`,
+  clamping extreme floating-point underflow to `f64::MIN_POSITIVE` so every
+  valid draw is a strictly positive representable `f64`. Outside its domain
+  (`shape <= 0.0`, `scale <= 0.0`, or non-finite), returns `f64::NAN`
+  immediately without recursing or looping.
+- Total function: never returns `None` and never panics or recurses
+  unboundedly; result is `> 0.0` for all valid finite positive parameters
+  and `NaN` outside that domain.
 - Worked example: sampling `rng.gamma(16.0, 50_000.0)` 10,000 times from
   `Lcg::new(4)` gives a sample mean within `20_000.0` of `800_000.0`
-  (`16 × 50_000`).
+  (`16 × 50_000`); `Lcg::new(42).gamma(1e-6, 1.0) > 0.0`;
+  `Lcg::new(42).gamma(-1.0, 1.0).is_nan()`.
 
 ### `Lcg::gamma_mean_sd(&mut self, mean: f64, sd: f64) -> Option<f64>`
 
 - Formula: converts to shape/scale via `shape = (mean/sd)^2`,
   `scale = sd^2/mean`, then samples `gamma(shape, scale)`.
-- Returns `None` iff `mean <= 0.0` or `sd <= 0.0`
+- Returns `None` iff `mean` or `sd` is not strictly positive and finite, or
+  if the derived `shape` or `scale` underflows to `0.0` or overflows to
+  non-finite.
 - Worked example: `rng.gamma_mean_sd(800_000.0, 200_000.0)` for
   `Lcg::new(5)` returns `Some(x)` with `x > 0.0`;
   `rng.gamma_mean_sd(0.0, 200_000.0)` returns `None`.
@@ -125,12 +134,15 @@ design so the same seed always reproduces the same draw sequence.
 
 ### `simulate_migration_net_benefits(case: &MigrationCase, n: usize, seed: u64) -> Option<Vec<f64>>`
 
-- Formula: for each of `n` draws, samples `cost ~ Gamma(cost_mean, cost_sd)`,
+- Formula: validates `case.cost_mean` and `case.cost_sd` (and their derived
+  Gamma `shape` and `scale`) up front before drawing, then for each of `n`
+  draws samples `cost ~ Gamma(cost_mean, cost_sd)`,
   `annual ~ Normal(benefit_mean, benefit_sd)`,
   `duration ~ Uniform(duration_low, duration_high)`, and computes
   `duration × annual − cost` (discounting omitted).
 - Returns `None` iff `case.cost_mean` or `case.cost_sd` is not strictly
-  positive (propagated from `Lcg::gamma_mean_sd`).
+  positive and finite (or their derived `shape`/`scale` overflows or
+  underflows), regardless of `n` — including when `n == 0`.
 - Worked example: for the worked-example `MigrationCase`,
   `simulate_migration_net_benefits(&case, 10_000, 42)` gives a mean net
   benefit within `30_000.0` of `775_000.0` and calling it twice with the

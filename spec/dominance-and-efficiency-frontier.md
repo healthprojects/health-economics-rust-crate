@@ -35,23 +35,38 @@ the module's rustdoc.
 
 ### `efficiency_frontier(options: &[Alternative]) -> Vec<Alternative>`
 
-- Sorts `options` by increasing effect (ties broken by increasing cost), removes strictly dominated options, then repeatedly removes extended-dominated options (an interior point whose ICER over the previous frontier point exceeds the ICER of the next point over it) until frontier ICERs increase monotonically.
-- Returns the frontier, ordered by increasing effect (and cost); does not mutate `options`.
-- Worked example: for `options = [Alternative::new("Do nothing", 0.0, 0.0), Alternative::new("SMS reminders", 20_000.0, 2_000.0), Alternative::new("Phone calls", 120_000.0, 2_200.0), Alternative::new("SMS + AI triage", 90_000.0, 3_500.0)]`, `efficiency_frontier(&options)` yields names `["Do nothing", "SMS reminders", "SMS + AI triage"]` (Phone calls is strictly dominated)
+- Sorts `options` by increasing effect, then increasing cost, then
+  lexicographically increasing `name` (treating `-0.0` and `+0.0` as equal),
+  and collapses identical `(cost, effect)` coordinates to a single
+  representative (the lexicographically smallest `name` among coinciding
+  alternatives, ensuring permutation-invariant results). Then removes
+  strictly dominated coordinates, and repeatedly removes extended-dominated
+  interior coordinates (an interior point whose ICER over the previous
+  frontier point strictly exceeds the ICER of the next point over it) until
+  adjacent frontier ICERs are nondecreasing. Distinct collinear interior
+  alternatives (equal adjacent ICERs) are retained.
+- Returns the frontier over distinct economic coordinates, ordered by
+  strictly increasing effect and cost; does not mutate `options`.
+- Worked example: for `options = [Alternative::new("Do nothing", 0.0, 0.0), Alternative::new("SMS reminders", 20_000.0, 2_000.0), Alternative::new("Phone calls", 120_000.0, 2_200.0), Alternative::new("SMS + AI triage", 90_000.0, 3_500.0)]`, `efficiency_frontier(&options)` yields names `["Do nothing", "SMS reminders", "SMS + AI triage"]` (Phone calls is strictly dominated); for `A(0, 0), B(100, 1), B2(100, 1), C(120, 2)`, returns `["A", "C"]` with ICER `60.0`.
 
 ### `frontier_icers(frontier: &[Alternative]) -> Vec<Option<f64>>`
 
 - Formula: `frontier.windows(2).map(|w| icer(&w[1], &w[0])).collect()`
-- Returns a vector of length `frontier.len() - 1` (empty for fewer than two options); an entry is `None` iff that adjacent pair's effects are equal — a proper frontier will not contain such a pair.
+- Returns a vector of length `frontier.len() - 1` (empty for fewer than two options); an entry is `None` iff that adjacent pair's effects are equal — a frontier returned by `efficiency_frontier` has strictly increasing effects and therefore contains no `None` entries.
 - Worked example: for the frontier `["Do nothing", "SMS reminders", "SMS + AI triage"]`, `frontier_icers(&frontier)` gives `[Some(10.0), Some(46.67...)]`
 
 ## Invariants
 
-- On a valid frontier as returned by `efficiency_frontier`, the sequence
-  from `frontier_icers` is strictly increasing — this is the defining
-  property of "extended dominance" removal: any interior point with a
-  decreasing ICER relative to its neighbors is removed by
-  `efficiency_frontier` before the frontier is returned.
-- `strictly_dominates` and `efficiency_frontier`'s first pass agree: an
-  option is dropped from the frontier's strict-dominance pass iff some other
+- On a frontier returned by `efficiency_frontier` for finite inputs,
+  effects and costs are strictly increasing (every entry represents a
+  distinct `(cost, effect)` coordinate), every entry of `frontier_icers` is
+  `Some`, and the ICER sequence is **nondecreasing** (strictly increasing
+  except where distinct collinear alternatives share the same frontier slope,
+  which are retained).
+- Duplicate invariance and permutation invariance: duplicating any input
+  alternative or permuting `options` leaves the frontier geometry unchanged,
+  with coinciding coordinates represented deterministically by the
+  lexicographically smallest `name`.
+- `strictly_dominates` and `efficiency_frontier`'s dominance pass agree: a
+  distinct coordinate is dropped by the strict-dominance pass iff some other
   option in the input `strictly_dominates` it.

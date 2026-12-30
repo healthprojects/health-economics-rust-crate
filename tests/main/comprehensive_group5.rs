@@ -136,7 +136,8 @@ fn edge_classify_quadrant_zero_effect_axis() {
     }
 }
 
-/// Locks down: ΔC = 0 boundary — free-and-better is Dominant, free-and-worse is `SavingsForLoss`.
+/// Locks down: ΔC = 0 boundary — free-and-better is Dominant, equal-cost-and-worse is Dominated,
+/// while strictly cheaper-and-worse is `SavingsForLoss`.
 #[test]
 fn edge_classify_quadrant_zero_cost_boundary() {
     assert_eq!(
@@ -145,6 +146,10 @@ fn edge_classify_quadrant_zero_cost_boundary() {
     );
     assert_eq!(
         icer_mod::classify_quadrant(0.0, -1.0),
+        CostEffectivenessQuadrant::Dominated
+    );
+    assert_eq!(
+        icer_mod::classify_quadrant(-1.0, -1.0),
         CostEffectivenessQuadrant::SavingsForLoss
     );
 }

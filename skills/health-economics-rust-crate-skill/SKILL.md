@@ -5,7 +5,7 @@ description: Use the `health-economics` Rust crate (91 modules of pure calculati
 
 # health-economics-rust-crate-skill: using the `health-economics` crate
 
-`health-economics` (crates.io, version 1.0.x, edition 2024, MSRV 1.98) is a
+`health-economics` (crates.io, version 1.0.x, edition 2024, MSRV 1.99) is a
 library of pure functions, one module per metric topic, mirroring the upstream
 [Health Economics Metrics](https://github.com/healthprojects/health-economics-metrics)
 project. Almost everything is `f64` in and `f64` or `Option<f64>` out.
@@ -63,14 +63,22 @@ cargo run                                        # src/main.rs demo
 
 ## Reading results
 
-- `None` means exactly one thing: the denominator argument was `0.0`. Treat it
-  as "undefined for this input" (omit the row), never as 0 or NaN.
+- `Option::None` has four contract-specific meanings across this crate —
+  check the function's `spec/` entry (`returns_none_when` in `llms.json`)
+  rather than assuming a single cause:
+  - **Zero denominator** (undefined ratio): report as undefined, never as 0 or NaN.
+  - **Empty input data** (e.g. `mean(&[])`, `auroc(&[], &neg)`): missing observations.
+  - **Invalid domain parameters** (e.g. non-positive Gamma parameters in PSA, out-of-range EQ-5D codes): caller input error.
+  - **Shape or dimension mismatch** (e.g. non-square Markov transition matrix or mismatched CEAC draw lengths): malformed model input — surface as an error rather than silently omitting a row.
 - The three `Money` modules return `Result<_, rusty_money::MoneyError>`; an
-  `Err` is a real condition (mismatched currencies, empty input, overflow).
-- The crate does not validate inputs (non-negative, numerator at most
-  denominator); it trusts the caller. Validate upstream.
+  `Err` is a real condition (mismatched currencies, empty/zero shares,
+  sub-minor-unit fractional amounts in allocation, overflow).
+- Beyond each function's documented `None`/`Err` contract, the crate does not
+  validate counts (non-negative, numerator at most denominator); validate upstream.
 - Check which count is the denominator. Similar-looking functions in one
-  module can divide by different totals (see `patient_reported_outcomes`).
+  module can divide by different totals (see `referral_to_treatment` — use
+  `incomplete_pathway_performance_percent` for official NHS 92% compliance —
+  and `patient_reported_outcomes`).
 - For exact splits of money, many line items, or multi-currency comparisons use
   the `Money` modules, not plain `f64`.
 
@@ -87,7 +95,7 @@ cargo run                                        # src/main.rs demo
 
 ## Troubleshooting
 
-- **`None` back**: a zero denominator; check argument order in `# Arguments`.
+- **`None` back**: check the function's `spec/` contract — it may be a zero denominator, empty data, invalid domain parameter, or matrix/vector shape mismatch (also check argument order in `# Arguments`).
 - **Wrong magnitude**: check units (per patient vs population, annual vs
   lifetime, rates as fraction or percent) in the rustdoc and spec.
 - **Float equality in your tests**: compare with a tolerance

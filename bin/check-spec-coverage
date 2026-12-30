@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Verify that every specification topic is wired through all public indexes.
+# Verify that every specification topic is wired through all public indexes,
+# every callable spec signature matches llms.json verbatim, and citation and
+# packaged license metadata stay valid and in sync.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -43,6 +45,129 @@ if [[ "${implementation_count}" != "${count}" ]]; then
   echo "topic count mismatch: ${count} specs, ${implementation_count} implementations" >&2
   failed=1
 fi
+
+python3 - <<'PY' || failed=1
+import json, pathlib, re, sys
+
+errors = []
+
+# 1. Validate every callable spec heading matches llms.json verbatim (no omitted
+#    methods/associated functions and no truncated tuple-bearing signatures).
+llms = json.loads(pathlib.Path("llms.json").read_text(encoding="utf-8"))
+llms_by_mod = {m["name"]: m for m in llms.get("modules", [])}
+
+total_sigs = 0
+for spec_path in sorted(pathlib.Path("spec").glob("*.md")):
+    if spec_path.name == "README.md":
+        continue
+    mod = spec_path.stem.replace("-", "_")
+    text = spec_path.read_text(encoding="utf-8")
+    m = re.search(r"^## Contract\s*$", text, re.M)
+    if not m:
+        errors.append(f"{spec_path}: missing '## Contract' section")
+        continue
+    rest = text[m.end():]
+    next_h2 = re.search(r"^## ", rest, re.M)
+    contract = rest[:next_h2.start()] if next_h2 else rest
+    spec_sigs = [
+        h.strip()
+        for h in re.findall(r"^### `([^`]+)`\s*$", contract, re.M)
+        if "(" in h
+    ]
+    total_sigs += len(spec_sigs)
+    mod_entry = llms_by_mod.get(mod)
+    if mod_entry is None:
+        errors.append(f"llms.json missing module '{mod}'")
+        continue
+    llms_sigs = [fn.get("signature", "") for fn in mod_entry.get("functions", [])]
+    if spec_sigs != llms_sigs:
+        missing = [s for s in spec_sigs if s not in llms_sigs]
+        extra = [s for s in llms_sigs if s not in spec_sigs]
+        if missing:
+            errors.append(f"llms.json missing/mismatched signatures in {mod}: {missing}")
+        if extra:
+            errors.append(f"llms.json stale/truncated signatures in {mod}: {extra}")
+        if not missing and not extra:
+            errors.append(f"llms.json signature order mismatch in {mod}")
+
+# 2. Validate Cargo.toml version, package include list, and LICENSE.md links.
+cargo_toml = pathlib.Path("Cargo.toml").read_text(encoding="utf-8")
+ver_match = re.search(r'^version\s*=\s*"([^"]+)"', cargo_toml, re.M)
+lic_match = re.search(r'^license\s*=\s*"([^"]+)"', cargo_toml, re.M)
+cargo_version = ver_match.group(1) if ver_match else ""
+cargo_licenses = [x.strip() for x in (lic_match.group(1) if lic_match else "").split(" OR ") if x.strip()]
+
+if llms.get("version") != cargo_version:
+    errors.append(f"version mismatch: Cargo.toml={cargo_version}, llms.json={llms.get('version')}")
+
+for required_include in ('"LICENSES/**/*"', '"CITATION.cff"'):
+    if required_include not in cargo_toml:
+        errors.append(f"Cargo.toml include missing {required_include}")
+
+license_md = pathlib.Path("LICENSE.md").read_text(encoding="utf-8")
+license_links = re.findall(r"\((LICENSES/[^)]+)\)", license_md)
+if not license_links:
+    errors.append("LICENSE.md contains no relative LICENSES/* links")
+for rel in license_links:
+    if not pathlib.Path(rel).is_file():
+        errors.append(f"LICENSE.md broken relative link: {rel}")
+
+# 3. Validate CITATION.cff YAML syntax, CFF 1.2 fields, version, and license list.
+cff_text = pathlib.Path("CITATION.cff").read_text(encoding="utf-8")
+try:
+    import yaml  # type: ignore
+    cff = yaml.safe_load(cff_text)
+except ModuleNotFoundError:
+    # Fallback strict check when PyYAML is not installed: reject unquoted ": "
+    # inside plain single-line scalar values and parse top-level keys/lists.
+    cff = {}
+    in_license = False
+    for lineno, raw in enumerate(cff_text.splitlines(), 1):
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        if in_license:
+            lm = re.match(r"^\s+-\s+(.+)$", raw)
+            if lm:
+                cff.setdefault("license", []).append(lm.group(1).strip().strip("'\""))
+                continue
+            in_license = False
+        km = re.match(r"^([a-zA-Z0-9_-]+):(?:\s*(.*))?$", raw)
+        if km:
+            k, v = km.group(1), (km.group(2) or "").strip()
+            if k == "license" and not v:
+                in_license = True
+                cff["license"] = []
+                continue
+            if v and not v.startswith(("'", '"', ">", "|", "[", "{")) and ": " in v:
+                errors.append(f"CITATION.cff:{lineno}: unquoted colon in plain YAML scalar")
+            cff[k] = v.strip("'\"")
+        elif not raw.startswith(" "):
+            errors.append(f"CITATION.cff:{lineno}: unexpected YAML line: {raw}")
+        else:
+            sub = re.match(r"^\s+(?:-\s+)?([a-zA-Z0-9_-]+):\s*(.+)$", raw)
+            if sub:
+                val = sub.group(2).strip()
+                if not val.startswith(("'", '"', ">", "|")) and ": " in val:
+                    errors.append(f"CITATION.cff:{lineno}: unquoted colon in nested YAML scalar")
+except Exception as exc:
+    errors.append(f"CITATION.cff YAML parse error: {exc}")
+    cff = {}
+
+if str(cff.get("cff-version", "")) != "1.2.0":
+    errors.append(f"CITATION.cff cff-version must be 1.2.0, got {cff.get('cff-version')!r}")
+if str(cff.get("version", "")) != cargo_version:
+    errors.append(f"CITATION.cff version {cff.get('version')!r} != Cargo.toml {cargo_version!r}")
+cff_licenses = cff.get("license")
+if not isinstance(cff_licenses, list) or cff_licenses != cargo_licenses:
+    errors.append(f"CITATION.cff license {cff_licenses!r} != Cargo.toml SPDX list {cargo_licenses!r}")
+
+if errors:
+    for err in errors:
+        print(err, file=sys.stderr)
+    sys.exit(1)
+
+print(f"signature & metadata coverage: {total_sigs} callable spec signatures verified in llms.json")
+PY
 
 if [[ "${failed}" != 0 ]]; then
   exit "${failed}"

@@ -16,8 +16,12 @@
 //! ## Formula
 //!
 //! ```text
-//! Adopt if ICER = ΔC/ΔE < λ
-//! Equivalently: adopt if NMB = λ×ΔE − ΔC > 0
+//! Sign-safe adoption rule (for ΔE ≠ 0):
+//!   Adopt if NMB = λ×ΔE − ΔC > 0
+//!   Equivalently:
+//!     for ΔE > 0: ICER = ΔC/ΔE < λ
+//!     for ΔE < 0: ICER = ΔC/ΔE > λ  (savings per QALY lost must exceed λ)
+//!
 //! Maximum defensible price: price_max = λ × ΔE + offsets
 //!
 //! where:
@@ -33,20 +37,31 @@
 //! The threshold is where health economics stops being measurement and
 //! becomes policy. Every national system has one, explicit or implicit, and
 //! knowing the local number tells you exactly how to price a health-value
-//! claim. Benchmarks (as researched, 2024–2025): NICE (England)
-//! £20,000–£30,000 per QALY, with an empirical average decision threshold of
-//! ≈ £24,400 (2022–24), severity modifiers raising the effective ceiling to
-//! ~£36k–£51k, and highly specialised technologies up to £100k+; ICER (US,
-//! non-governmental) $100,000–$150,000 per QALY/evLYG benchmarks; Canada
-//! (CADTH / CDA-AMC) ≈ CAD$50,000 per QALY; WHO-CHOICE historically 1–3×
-//! GDP per capita per DALY averted (now discouraged as too blunt); the
-//! empirical UK supply side (Claxton et al.) ≈ £13,000 per QALY actually
-//! displaced at the NHS margin.
+//! claim. Dated programme benchmarks:
+//! - **NICE (England) Technology Appraisals (TA):** historically
+//!   £20,000–£30,000 per QALY (pre-April 2026, with an empirical average
+//!   decision threshold of ≈ £24,400 across 2022–2024); from April 2026
+//!   NICE's Health Technology Evaluations manual (PMG36, sections
+//!   6.3.4–6.3.9) updated the standard range to **£25,000–£35,000 per QALY**
+//!   for relevant technology appraisals, applied with independent appraisal
+//!   committee judgment regarding uncertainty rather than as an automated
+//!   pass/fail cutoff. NICE's 2022 severity modifiers scale QALY gains by
+//!   ×1.2 or ×1.7, and NICE's separate **Highly Specialised Technologies
+//!   (HST)** programme uses a distinct framework up to £100,000+/QALY.
+//! - **ICER (US, non-governmental, 2023 framework):** $100,000–$150,000 per
+//!   QALY/evLYG health-benefit price benchmarks.
+//! - **Canada (CADTH / CDA-AMC):** ≈ CAD$50,000 per QALY reference figure.
+//! - **WHO-CHOICE:** historically 1–3× GDP per capita per DALY averted (now
+//!   discouraged as too blunt).
+//! - **UK NHS supply side (Claxton et al., 2015):** ≈ £13,000 per QALY
+//!   empirically displaced at the NHS margin.
 //!
 //! ## Example
 //!
 //! A digital therapeutic delivers 0.05 QALYs per treated patient at a net
-//! cost (price minus offsets) of £800.
+//! cost (price minus offsets) of £800. The worked example below uses an
+//! illustrative historical pre-April 2026 NICE Technology Appraisal
+//! screening threshold of £20,000/QALY alongside two other market regimes:
 //!
 //! ```rust
 //! use health_economics::willingness_to_pay_thresholds::{
@@ -58,10 +73,15 @@
 //! let r = icer(800.0, 0.05).unwrap();
 //! assert_eq!(r, 16_000.0);
 //!
-//! // England: below the £20k threshold → fundable (both rule forms agree).
+//! // Illustrative pre-April 2026 £20k screening threshold → passes (both forms agree).
 //! assert_eq!(adopt_by_icer(800.0, 0.05, 20_000.0), Some(true));
 //! assert!(adopt_by_nmb(20_000.0, 0.05, 800.0));
 //! assert_eq!(net_monetary_benefit(20_000.0, 0.05, 800.0), 200.0);
+//!
+//! // Negative-effect interventions are decided accurately (no sign-flip bug):
+//! // costing £100 more and losing 1 QALY is rejected; saving £30k for 1 QALY lost passes at £20k.
+//! assert_eq!(adopt_by_icer(100.0, -1.0, 20_000.0), Some(false));
+//! assert_eq!(adopt_by_icer(-30_000.0, -1.0, 20_000.0), Some(true));
 //!
 //! // Maximum defensible price at λ = £20,000: 0.05 × 20,000 = £1,000 + offsets.
 //! assert_eq!(max_defensible_price(20_000.0, 0.05, 0.0), 1_000.0);
@@ -89,15 +109,22 @@
 //! ## Pitfalls
 //!
 //! - **Threshold shopping** across jurisdictions or citing the HST ceiling
-//!   for an ordinary product.
-//! - **Treating λ as a price floor**: clearing the threshold is necessary,
-//!   not sufficient — budget impact can still sink an affordable-per-unit
-//!   product.
+//!   for an ordinary Technology Appraisal product.
+//! - **Treating λ as a price floor or an automated decision rule**: clearing
+//!   a threshold is an illustrative screening check, not a substitute for
+//!   appraisal committee judgment or budget impact analysis.
+//! - **Comparing raw negative ICERs to λ without checking the sign of ΔE**:
+//!   dividing by a negative effect reverses the inequality; always use NMB
+//!   or sign-aware rules like [`adopt_by_icer`].
 //! - **Ignoring that thresholds move**: NICE's severity modifiers (2022) and
-//!   periodic reviews change effective λ; date your claims.
+//!   April 2026 PMG36 threshold update (£25k–£35k) change effective λ;
+//!   always date your policy claims and name the programme.
 //!
 //! ## Sources
 //!
+//! - NICE health technology evaluations: the manual (PMG36), sections
+//!   6.3.4–6.3.9 (April 2026 threshold range £25k–£35k).
+//!   <https://www.nice.org.uk/process/pmg36>
 //! - NICE: changes to cost-effectiveness thresholds.
 //!   <https://www.nice.org.uk/news/articles/changes-to-nice-s-cost-effectiveness-thresholds-confirmed>
 //! - Empirical NICE threshold analysis, Value in Health 2024.
@@ -166,7 +193,7 @@ pub fn icer(incremental_cost: f64, incremental_effect: f64) -> Option<f64> {
 /// ```rust
 /// use health_economics::willingness_to_pay_thresholds::net_monetary_benefit;
 ///
-/// // NMB = 20,000 × 0.05 − 800 = £200 > 0 → fundable in England.
+/// // NMB = 20,000 × 0.05 − 800 = £200 > 0 → passes illustrative £20k screen.
 /// let nmb = net_monetary_benefit(20_000.0, 0.05, 800.0);
 /// assert_eq!(nmb, 200.0);
 /// ```
@@ -175,7 +202,24 @@ pub fn net_monetary_benefit(threshold: f64, incremental_effect: f64, incremental
     threshold * incremental_effect - incremental_cost
 }
 
-/// Decision rule on the ICER form: adopt if ICER = ΔC/ΔE < λ.
+/// Sign-safe adoption decision on the ICER domain (ΔE ≠ 0).
+///
+/// Returns `None` when `incremental_effect == 0.0` (where no ICER exists;
+/// use [`adopt_by_nmb`] instead). For any nonzero `incremental_effect`,
+/// decides adoption via strictly positive net monetary benefit
+/// (`threshold × incremental_effect − incremental_cost > 0.0`), which is
+/// equivalent to `ICER < λ` when ΔE > 0 and `ICER > λ` when ΔE < 0
+/// (disinvestment: cost savings per QALY lost must strictly exceed λ).
+/// At exact indifference (`NMB == 0.0`), returns `Some(false)`.
+///
+/// # Migration note
+///
+/// Versions prior to this fix compared raw `ΔC / ΔE < λ` regardless of the
+/// sign of `incremental_effect`, which inverted decisions whenever
+/// `incremental_effect < 0.0` (recommending costlier, less-effective
+/// interventions and rejecting high-saving disinvestments). Any caller
+/// passing negative `incremental_effect` will now receive the sign-correct
+/// decision matching [`adopt_by_nmb`].
 ///
 /// # Arguments
 ///
@@ -194,11 +238,17 @@ pub fn net_monetary_benefit(threshold: f64, incremental_effect: f64, incremental
 /// ```rust
 /// use health_economics::willingness_to_pay_thresholds::adopt_by_icer;
 ///
-/// // £16,000/QALY is below England's £20,000 threshold → fundable.
+/// // £16,000/QALY is below an illustrative £20,000 threshold → adopt.
 /// assert_eq!(adopt_by_icer(800.0, 0.05, 20_000.0), Some(true));
 ///
-/// // Below a $4,000 GDP-per-capita threshold it is not.
+/// // Above a $4,000 GDP-per-capita threshold → reject.
 /// assert_eq!(adopt_by_icer(800.0, 0.05, 4_000.0), Some(false));
+///
+/// // Costs more and loses health (dominated) → reject.
+/// assert_eq!(adopt_by_icer(100.0, -1.0, 20_000.0), Some(false));
+///
+/// // Saves £30,000 for 1 QALY lost at λ = £20,000 (NMB = +£10,000) → adopt.
+/// assert_eq!(adopt_by_icer(-30_000.0, -1.0, 20_000.0), Some(true));
 ///
 /// // Zero incremental effect: the ICER rule is undefined.
 /// assert_eq!(adopt_by_icer(800.0, 0.0, 20_000.0), None);
@@ -209,13 +259,21 @@ pub fn adopt_by_icer(
     incremental_effect: f64,
     threshold: f64,
 ) -> Option<bool> {
-    icer(incremental_cost, incremental_effect).map(|r| r < threshold)
+    if incremental_effect == 0.0 {
+        None
+    } else {
+        Some(adopt_by_nmb(
+            threshold,
+            incremental_effect,
+            incremental_cost,
+        ))
+    }
 }
 
 /// Decision rule on the NMB form: adopt if λ × ΔE − ΔC > 0.
 ///
-/// Equivalent to the ICER rule (for positive ΔE) but defined even when
-/// ΔE = 0, since it never divides.
+/// Equivalent to [`adopt_by_icer`] for every nonzero ΔE (both positive and
+/// negative), and defined even when ΔE = 0, since it never divides.
 ///
 /// # Arguments
 ///
@@ -268,7 +326,7 @@ pub fn adopt_by_nmb(threshold: f64, incremental_effect: f64, incremental_cost: f
 /// ```rust
 /// use health_economics::willingness_to_pay_thresholds::max_defensible_price;
 ///
-/// // England, λ = £20,000: price_max = 0.05 × 20,000 = £1,000 + offsets.
+/// // Illustrative pre-April 2026 NICE λ = £20,000: price_max = £1,000 + offsets.
 /// assert_eq!(max_defensible_price(20_000.0, 0.05, 0.0), 1_000.0);
 /// assert_eq!(max_defensible_price(20_000.0, 0.05, 300.0), 1_300.0);
 ///
@@ -292,9 +350,9 @@ mod tests {
         assert!((r - 16_000.0).abs() < 1e-9);
     }
 
-    // Worked example: "England: below £20k → fundable" — checked through
-    // both equivalent rule forms.
-    /// England: £16,000 is below the £20,000 threshold, so fundable — by both
+    // Worked example: illustrative pre-April 2026 £20k screening threshold —
+    // checked through both equivalent rule forms.
+    /// £16,000 is below an illustrative £20,000 threshold, so passes by both
     /// the ICER rule and the equivalent NMB rule.
     #[test]
     fn fundable_in_england_below_20k_threshold() {
@@ -337,11 +395,51 @@ mod tests {
     }
 
     // Edge-case contract: ΔE = 0 means the ratio ΔC/ΔE — and hence the
-    // ICER decision rule — is undefined.
+    // ICER decision rule — is undefined across every sign of ΔC.
     /// Zero incremental effect: no ICER, and the ICER decision rule is None.
     #[test]
     fn zero_effect_has_no_icer() {
-        assert!(icer(800.0, 0.0).is_none());
-        assert!(adopt_by_icer(800.0, 0.0, 20_000.0).is_none());
+        for dc in [-100.0, 0.0, 800.0] {
+            assert!(icer(dc, 0.0).is_none());
+            assert!(adopt_by_icer(dc, 0.0, 20_000.0).is_none());
+        }
+        // NMB remains defined on the zero-effect axis: cheaper adopts, equal/costlier rejects.
+        assert!(adopt_by_nmb(20_000.0, 0.0, -100.0));
+        assert!(!adopt_by_nmb(20_000.0, 0.0, 0.0));
+        assert!(!adopt_by_nmb(20_000.0, 0.0, 800.0));
+    }
+
+    /// All four quadrants, zero-cost axis, and exact indifference at λ = £20,000.
+    #[test]
+    fn adopt_by_icer_covers_all_four_quadrants_axes_and_indifference() {
+        let wtp = 20_000.0;
+
+        // Audit acceptance witnesses for negative incremental effect:
+        // +£100 cost and -1 QALY → NMB = -£20,100 → reject.
+        assert_eq!(adopt_by_icer(100.0, -1.0, wtp), Some(false));
+        assert!(!adopt_by_nmb(wtp, -1.0, 100.0));
+        // -£30,000 cost and -1 QALY → NMB = +£10,000 → adopt.
+        assert_eq!(adopt_by_icer(-30_000.0, -1.0, wtp), Some(true));
+        assert!(adopt_by_nmb(wtp, -1.0, -30_000.0));
+
+        // SW quadrant below threshold savings: -£10,000 for -1 QALY → NMB = -£10,000 → reject.
+        assert_eq!(adopt_by_icer(-10_000.0, -1.0, wtp), Some(false));
+
+        // NE quadrant: below vs above threshold.
+        assert_eq!(adopt_by_icer(15_000.0, 1.0, wtp), Some(true));
+        assert_eq!(adopt_by_icer(25_000.0, 1.0, wtp), Some(false));
+
+        // SE quadrant (dominant): cheaper and better → adopt.
+        assert_eq!(adopt_by_icer(-5_000.0, 1.0, wtp), Some(true));
+
+        // Zero-cost axis (ΔC = 0): free gain adopts; equal-cost loss rejects.
+        assert_eq!(adopt_by_icer(0.0, 1.0, wtp), Some(true));
+        assert_eq!(adopt_by_icer(0.0, -1.0, wtp), Some(false));
+
+        // Exact indifference (NMB == 0) in both NE and SW quadrants → strict adoption is false.
+        assert_eq!(adopt_by_icer(20_000.0, 1.0, wtp), Some(false));
+        assert!(!adopt_by_nmb(wtp, 1.0, 20_000.0));
+        assert_eq!(adopt_by_icer(-20_000.0, -1.0, wtp), Some(false));
+        assert!(!adopt_by_nmb(wtp, -1.0, -20_000.0));
     }
 }

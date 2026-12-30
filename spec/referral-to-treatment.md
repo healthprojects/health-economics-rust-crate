@@ -11,22 +11,40 @@ the module's rustdoc.
 
 ### `RTT_STANDARD_PERCENT: f64`
 
-Constant, `92.0`: the NHS Constitution RTT standard — 92% of patients should
-start treatment within 18 weeks.
+Constant, `92.0`: the NHS Constitution RTT operational standard — at least
+92% of patients on **incomplete pathways** (still waiting to start
+consultant-led treatment at the reporting date) should have been waiting
+less than 18 weeks.
+
+### `incomplete_pathway_performance_percent(waiting_within_18_weeks: f64, total_incomplete_pathways: f64) -> Option<f64>`
+
+- Formula: `waiting_within_18_weeks / total_incomplete_pathways × 100`
+- Official NHS England denominator for assessing compliance with the 92%
+  operational standard (`RTT_STANDARD_PERCENT`): measures patients still
+  waiting (incomplete pathways) at the reporting date.
+- Returns `None` iff `total_incomplete_pathways == 0.0`
+- Worked example: `incomplete_pathway_performance_percent(4_600.0, 5_000.0) == Some(92.0)`;
+  `incomplete_pathway_performance_percent(60.0, 100.0) == Some(60.0)`
 
 ### `rtt_performance_percent(treated_within_18_weeks: f64, total_treated: f64) -> Option<f64>`
 
 - Formula: `treated_within_18_weeks / total_treated × 100`
+- Descriptive **completed-pathway** statistic (share of patients who
+  started treatment during the period within 18 weeks). Does **not**
+  measure official NHS England 92% operational standard compliance — use
+  `incomplete_pathway_performance_percent` for the official incomplete-pathway
+  denominator.
 - Returns `None` iff `total_treated == 0.0`
-- Worked example: `rtt_performance_percent(4_600.0, 5_000.0) == Some(92.0)`
+- Worked example: `rtt_performance_percent(95.0, 100.0) == Some(95.0)`
 
 ### `meets_rtt_standard(performance_percent: f64) -> bool`
 
 - Formula: `performance_percent >= RTT_STANDARD_PERCENT` (exactly 92% meets
-  the standard)
+  the standard). Intended for incomplete-pathway performance from
+  `incomplete_pathway_performance_percent`.
 - Returns a `bool`, not an `Option`; total function.
 - Worked example: `meets_rtt_standard(92.0) == true`;
-  `meets_rtt_standard(91.9) == false`
+  `meets_rtt_standard(91.9) == false`; `meets_rtt_standard(60.0) == false`
 
 ### `waiting_health_cost_qalys(wait_duration_years: f64, utility_treated: f64, utility_waiting: f64) -> f64`
 
@@ -65,6 +83,12 @@ start treatment within 18 weeks.
 
 ## Invariants
 
+- Official NHS England 92% RTT compliance is defined over **incomplete
+  pathways** (`incomplete_pathway_performance_percent`), not completed
+  treatments (`rtt_performance_percent`): a service with 95/100 completed
+  patients treated within 18 weeks and 60/100 incomplete pathways waiting
+  within 18 weeks has official RTT performance of 60% and fails
+  `meets_rtt_standard`.
 - `waiting_health_cost_qalys(wait_duration_years, utility_treated, utility_waiting) × patients`
   equals `qaly_gain_from_wait_reduction(patients, wait_duration_years × 52.0, utility_treated, utility_waiting)`
   — the per-patient and cohort formulas agree, since

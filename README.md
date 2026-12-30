@@ -8,7 +8,7 @@
 [![contributors](https://img.shields.io/github/contributors/healthprojects/health-economics-rust-crate.svg)](https://github.com/healthprojects/health-economics-rust-crate/graphs/contributors)
 [![CI](https://github.com/healthprojects/health-economics-rust-crate/actions/workflows/ci.yml/badge.svg)](https://github.com/healthprojects/health-economics-rust-crate/actions/workflows/ci.yml)
 [![coverage](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)](docs/audits/code-audit-2026-11-19.md)
-[![MSRV](https://img.shields.io/badge/MSRV-1.98-blue.svg)](Cargo.toml)
+[![MSRV](https://img.shields.io/badge/MSRV-1.99-blue.svg)](Cargo.toml)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0%20OR%20BSD--3--Clause%20OR%20GPL--2.0--only%20OR%20GPL--3.0--only%20OR%20OGL--UK--3.0%20OR%20CC--BY--NC--SA--4.0-blue.svg)](LICENSE.md)
 
 Health economics models, structs, calculations, and examples — 91 modules

@@ -2,7 +2,7 @@
 name = "health-economics"
 version = "1.0.4"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.99"
 authors = ["Joel Parker Henderson <joel@joelparkerhenderson.com>"]
 description = "Health economics models, structs, calculations, and examples."
 readme = "README.md"
@@ -45,6 +45,7 @@ include = [
     "data/**/*",
     "health-economics-skill/**/*",
     "CHANGELOG.md",
+    "CITATION.cff",
     "FAQ.md",
     "GLOSSARY.md",
     "MAINTAINERS.md",
@@ -52,6 +53,7 @@ include = [
     "REVIEW.md",
     "ROADMAP.md",
     "LICENSE.md",
+    "LICENSES/**/*",
     "README.md",
     "SECURITY.md",
     "AGENTS.md",

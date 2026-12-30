@@ -127,14 +127,18 @@ pub fn present_value(future_value: f64, rate: f64, years: f64) -> f64 {
 /// annuity), first payment one year from now.
 ///
 /// Computes B × [1 − (1 + r)^(−n)] / r, which equals the sum of
-/// [`present_value`] over years 1..=n. At r = 0 the closed form is 0/0, so
-/// the formula's limit B × n is returned instead.
+/// [`present_value`] over years 1..=n. Over the financial domain `rate > -1.0`,
+/// the numerator is evaluated stably via `ln_1p` and `exp_m1`
+/// (`-((-years * rate.ln_1p()).exp_m1())`) so tiny positive or negative rates
+/// near zero do not suffer catastrophic cancellation. At `rate == 0.0`, the
+/// `r → 0` limit `B × n` is returned; rates `<= -1.0` are outside the
+/// financial domain and follow IEEE-754 (`±inf` or `NaN`).
 ///
 /// # Arguments
 ///
 /// * `annual_benefit` — constant benefit B per year (£).
-/// * `rate` — annual discount rate as a fraction; 0.0 returns the
-///   undiscounted total B × n.
+/// * `rate` — annual discount rate as a fraction (`rate > -1.0`); `0.0`
+///   returns the undiscounted total `B × n`.
 /// * `years` — number of annual payments n.
 ///
 /// # Returns
@@ -153,6 +157,8 @@ pub fn present_value(future_value: f64, rate: f64, years: f64) -> f64 {
 /// let pv = annuity_present_value(100_000.0, NICE_REFERENCE_RATE, 5.0);
 /// assert!((pv - 451_505.0).abs() < 1.0);
 /// assert_eq!(annuity_present_value(100_000.0, 0.0, 5.0), 500_000.0);
+/// // Stable near r = 0 (no catastrophic cancellation):
+/// assert!((annuity_present_value(100.0, 1e-16, 1.0) - 100.0).abs() < 1e-12);
 /// ```
 #[must_use]
 pub fn annuity_present_value(annual_benefit: f64, rate: f64, years: f64) -> f64 {
@@ -160,8 +166,9 @@ pub fn annuity_present_value(annual_benefit: f64, rate: f64, years: f64) -> f64 
         // r → 0 limit of the annuity formula: just B × n.
         annual_benefit * years
     } else {
-        // B × [1 − (1 + r)^(−n)] / r
-        annual_benefit * (1.0 - (1.0 + rate).powf(-years)) / rate
+        // Algebraically B × [1 − (1 + r)^(−n)] / r, evaluated via ln_1p and
+        // exp_m1 to avoid cancellation when |r| is near zero.
+        annual_benefit * -((-years * rate.ln_1p()).exp_m1()) / rate
     }
 }
 
@@ -249,5 +256,31 @@ mod tests {
         let pv = annuity_present_value(100_000.0, NICE_REFERENCE_RATE, 5.0);
         let slipped = delayed_present_value(pv, NICE_REFERENCE_RATE, 1.0);
         assert!((slipped - 436_000.0).abs() < 500.0);
+    }
+
+    /// Audit witness & stability check: tiny positive and negative rates near
+    /// zero match the direct sum of discounted payments without cancellation.
+    #[test]
+    fn annuity_present_value_is_stable_near_zero_and_for_negative_rates() {
+        // Audit witness: single £100 payment at r = 1e-16 must round to ~£100, not 0.
+        let tiny_single = annuity_present_value(100.0, 1e-16, 1.0);
+        assert!((tiny_single - 100.0).abs() < 1e-12, "got {tiny_single}");
+
+        let tiny_neg_single = annuity_present_value(100.0, -1e-16, 1.0);
+        assert!(
+            (tiny_neg_single - 100.0).abs() < 1e-12,
+            "got {tiny_neg_single}"
+        );
+
+        for &rate in &[1e-16, -1e-16, 1e-10, -1e-10, 1e-6, -0.02, 0.035, 0.10] {
+            let direct_sum: f64 = (1..=5)
+                .map(|t| present_value(100.0, rate, f64::from(t)))
+                .sum();
+            let closed = annuity_present_value(100.0, rate, 5.0);
+            assert!(
+                (closed - direct_sum).abs() < 1e-9,
+                "rate={rate}: closed={closed}, direct={direct_sum}"
+            );
+        }
     }
 }

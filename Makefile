@@ -3,7 +3,7 @@
 ##
 .PHONY: help
 help:
-        @awk '/^##/{a=1-a}a' $(MAKEFILE_LIST) | cut -c3-
+	@awk '/^##/{a=1-a}a' $(MAKEFILE_LIST) | cut -c3-
 
 # newline: This is a print helper when you want to embed a newline in a message.
 define newline

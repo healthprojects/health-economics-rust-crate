@@ -9,12 +9,14 @@ code conventions, and things not to change without asking.
 
 [`health-economics-skill/SKILL.md`](health-economics-skill/SKILL.md)
 explains how to pick the right function for a metrics question, organized
-by the same 8 themes as `src/lib.rs`'s module index, and how to read
-`Option<f64>::None` in this crate's functions (always "zero denominator,"
-never an error condition — except in the three `Money`-based modules, where
-`Err(MoneyError::...)` is the fallible path instead). Load it when a task
-asks you to compute, explain, or write code against one of this crate's
-metrics.
+by the same 8 themes as `src/lib.rs`'s module index, and how to interpret
+`Option::None` in this crate's functions (which can indicate a zero
+denominator, empty input data, invalid domain parameters, or a vector/matrix
+shape mismatch depending on the function — check the function's `spec/`
+entry rather than assuming a single cause — while the three `Money`-based
+modules return `Err(MoneyError::...)` for fallible conditions). Load it when
+a task asks you to compute, explain, or write code against one of this
+crate's metrics.
 
 ## Session checklist for any change under `src/`
 

@@ -480,17 +480,18 @@ fn edge_dom_frontier_empty_and_single() {
     assert!(dom::frontier_icers(&[]).is_empty());
 }
 
-// Edge: exact duplicates both survive the frontier (neither strictly dominates),
-// and their pairwise ICER is None.
+// Edge: exact duplicates collapse deterministically to the lexicographically
+// smallest label so duplicate coordinates cannot block extended dominance.
 #[test]
-fn edge_dom_frontier_keeps_exact_duplicates() {
+fn edge_dom_frontier_collapses_exact_duplicates() {
     let options = vec![
-        Alternative::new("dup1", 10.0, 2.0),
         Alternative::new("dup2", 10.0, 2.0),
+        Alternative::new("dup1", 10.0, 2.0),
     ];
     let frontier = dom::efficiency_frontier(&options);
-    assert_eq!(frontier.len(), 2);
-    assert_eq!(dom::frontier_icers(&frontier), vec![None]);
+    assert_eq!(frontier.len(), 1);
+    assert_eq!(frontier[0].name, "dup1");
+    assert!(dom::frontier_icers(&frontier).is_empty());
 }
 
 // Edge: of two equal-effect options, only the cheaper survives.

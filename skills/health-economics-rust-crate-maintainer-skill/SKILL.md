@@ -38,7 +38,7 @@ make ci                                   # = bin/ci: fmt --check, bin/check-spe
 bin/test                                  # cargo test --all-targets --all-features + --doc
 bin/check-spec-coverage                   # every spec has src module, lib.rs pub mod, and appears in README/llms/skill indexes
 make test-coverage                        # cargo-llvm-cov; the gate is 100% line/function/region
-make ci-minimum-supported-rust-version    # MSRV 1.98
+make ci-minimum-supported-rust-version    # MSRV 1.99
 make test-benchmarks
 cargo package --locked                    # packaging check (just package)
 ```
@@ -75,14 +75,16 @@ comments rare.
 
 ## Release (RELEASING.md)
 
-Clean worktree on `main`; run `bin/ci`, `bin/test-coverage`, MSRV check;
-update `CHANGELOG.md`, `Cargo.toml`, `Cargo.lock`, `llms.json`, `CITATION.cff`
-for the new version; `cargo package --locked` and inspect the file list;
-commit and create an annotated `vX.Y.Z` tag; `cargo publish --locked` only from
-the reviewed tag; push commit and tag, write GitHub release notes from the
-changelog, verify docs.rs and crates.io. Current version 1.0.4. Publishing and
-pushing are irreversible external actions and need explicit maintainer
-authorization. Security reports follow `SECURITY.md`.
+Clean worktree on `main`; update `CHANGELOG.md`, `Cargo.toml`, `Cargo.lock`,
+`llms.json`, `CITATION.cff` for the new version; run `bin/ci`,
+`bin/test-coverage`, MSRV check; commit the release changes; run
+`cargo package --locked` from the clean commit and verify the unpacked archive
+(including `CITATION.cff` and `LICENSES/*/index.md`); create an annotated
+`vX.Y.Z` tag; `cargo publish --locked` only from the reviewed tag; push commit
+and tag, write GitHub release notes from the changelog, verify docs.rs and
+crates.io. Current version 1.0.4. Publishing and pushing are irreversible
+external actions and need explicit maintainer authorization. Security reports
+follow `SECURITY.md`.
 
 ## Pitfalls
 

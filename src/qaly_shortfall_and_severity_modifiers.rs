@@ -31,11 +31,15 @@
 //!
 //! ## Why it matters
 //!
-//! Since NICE's 2022 manual, severity is an explicit multiplier on the value
-//! of health gains, replacing the old end-of-life premium. A technology for a
-//! severe condition is judged against an effective threshold of up to
-//! ~£51,000/QALY instead of £30,000 (the weight scales the £20k–£30k band to
-//! £24k–£36k at ×1.2 and £34k–£51k at ×1.7). If your software serves a
+//! Since NICE's 2022 manual (PMG36, Technology Appraisals programme),
+//! severity is an explicit multiplier on the value of health gains,
+//! replacing the old end-of-life premium. Under NICE's historical
+//! pre-April 2026 £20k–£30k/QALY standard band, the ×1.2 and ×1.7 weights
+//! scaled the illustrative range to £24k–£36k and £34k–£51k/QALY; from
+//! **April 2026**, NICE's updated PMG36 standard range (£25k–£35k/QALY for
+//! relevant technology appraisals, applied with independent appraisal
+//! committee judgment regarding uncertainty) scales illustratively to
+//! £30k–£42k at ×1.2 and £42.5k–£59.5k at ×1.7. If your software serves a
 //! severely affected population (advanced heart failure, severe mental
 //! illness), the severity modifier can be the difference between a fundable
 //! and unfundable economic case — and you need shortfall math to claim it.
@@ -257,8 +261,11 @@ pub fn effective_icer(icer: f64, severity_weight: f64) -> Option<f64> {
 
 /// Equivalent view: the severity weight multiplies the threshold instead.
 ///
-/// Effective λ = threshold × weight. This scales NICE's £20k–£30k band to
-/// £24k–£36k at ×1.2 and £34k–£51k at ×1.7 (e.g. £30k × 1.7 = £51k).
+/// Effective λ = threshold × weight. Under NICE's historical pre-April 2026
+/// Technology Appraisal £20k–£30k/QALY band, this gives £24k–£36k at ×1.2
+/// and £34k–£51k at ×1.7; under the April 2026 PMG36 £25k–£35k/QALY band,
+/// the corresponding illustrative scaled bands are £30k–£42k at ×1.2 and
+/// £42.5k–£59.5k at ×1.7 (subject to committee judgment).
 ///
 /// # Arguments
 ///

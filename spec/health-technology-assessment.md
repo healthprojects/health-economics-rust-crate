@@ -19,7 +19,12 @@ the module's rustdoc.
 ### `meets_threshold(icer_value: f64, threshold: f64) -> bool`
 
 - Formula: `icer_value < threshold` (strict comparison; an ICER exactly
-  equal to the threshold does not clear it)
+  equal to the threshold does not clear it). **Illustrative screening check
+  applicable only in the `TradeOff` quadrant (`ΔC > 0, ΔE > 0`):** a bare
+  ratio loses the signs of `ΔC` and `ΔE` (outside `TradeOff`, use
+  `incremental_cost_effectiveness_ratio::classify_quadrant` or NMB), and
+  actual HTA appraisal committees (e.g. NICE under PMG36) weigh uncertainty
+  and modifiers rather than applying a mechanical cutoff.
 - Total function: never returns `None`.
 - Worked example: `meets_threshold(15_000.0, 20_000.0) == true`;
   `meets_threshold(36_000.0, 20_000.0) == false`
@@ -61,6 +66,11 @@ the sponsor's discretion.
 ### `recommend_routine_commissioning(checklist: &ReferenceCaseChecklist, icer_value: f64, threshold: f64) -> bool`
 
 - Formula: `checklist.passes() && meets_threshold(icer_value, threshold)`
+- Illustrative screening rule only: combines a three-boolean reference-case
+  check with a strict `TradeOff`-quadrant ICER screen. It does not model an
+  actual NICE or other HTA committee commissioning decision (which depends
+  on independent committee judgment regarding uncertainty, clinical
+  evidence, severity modifiers, programme rules, and commercial terms).
 - Total function: never returns `None`. A flattering ICER computed off the
   reference case is rejected regardless of its value.
 - Worked example: conformant checklist, `icer_value = 15_000.0`,

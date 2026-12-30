@@ -73,9 +73,9 @@ common pitfalls, and further reading.
 ### Uncertainty and evidence
 
 - [Sensitivity Analysis](src/sensitivity_analysis.rs): `rank_by_swing`
-- [Probabilistic Sensitivity Analysis (PSA)](src/probabilistic_sensitivity_analysis.rs): `net_monetary_benefit`, `ceac`, `mean`, `probability_positive`, `percentile`, `simulate_migration_net_benefits`
+- [Probabilistic Sensitivity Analysis (PSA)](src/probabilistic_sensitivity_analysis.rs): `Lcg::new`, `Lcg::gamma_mean_sd`, `net_monetary_benefit`, `ceac`, `mean`, `probability_positive`, `percentile`, `simulate_migration_net_benefits`
 - [Expected Value of Perfect Information (EVPI)](src/expected_value_of_perfect_information.rs): `expected_nmb_of_best_option`, `expected_nmb_with_perfect_information`, `evpi`, `evpi_from_psa_draws`, `population_evpi`
-- [Expected Value of Sample Information (EVSI)](src/expected_value_of_sample_information.rs): `evsi_normal_approximation`, `expected_net_benefit_of_sampling`, `population_evsi`
+- [Expected Value of Sample Information (EVSI)](src/expected_value_of_sample_information.rs): `evsi_two_action_normal`, `evsi_normal_approximation`, `expected_net_benefit_of_sampling`, `population_evsi`
 - [Benefits Realization](src/benefits_realization.rs): `realization_rate`, `optimism_error`, `optimism_adjusted_forecast`
 - [Real Options Valuation](src/real_options_valuation.rs): `risk_neutral_probability`, `option_to_expand_value`, `expanded_npv`
 
@@ -84,7 +84,7 @@ common pitfalls, and further reading.
 - [Bed Days Saved](src/bed_days_saved.rs): `bed_days_saved_from_earlier_discharge`, `bed_days_saved_from_avoided_admissions`, `freed_capacity_value`, `additional_elective_spells`, `naive_bed_day_value`
 - [Length of Stay (LOS)](src/length_of_stay.rs): `length_of_stay_days`, `average_length_of_stay`, `mean_length_of_stay`, `median_length_of_stay`, `beds_occupied`, `beds_freed`, +1 more
 - [Readmission Rate](src/readmission_rate.rs): `readmission_rate_percent`, `observed_vs_expected`, `avoided_readmissions`, `value_of_avoidance`, `program_cost`, `net_benefit`
-- [Referral to Treatment (RTT)](src/referral_to_treatment.rs): `rtt_performance_percent`, `meets_rtt_standard`, `waiting_health_cost_qalys`, `qaly_gain_from_wait_reduction`, `monetized_value`, `total_pathway_duration`, +1 more
+- [Referral to Treatment (RTT)](src/referral_to_treatment.rs): `incomplete_pathway_performance_percent`, `meets_rtt_standard`, `rtt_performance_percent`, `waiting_health_cost_qalys`, `qaly_gain_from_wait_reduction`, `monetized_value`, +2 more
 - [Waiting List Impact](src/waiting_list_impact.rs): `hours_released`, `extra_slots`, `patients_seen`, `list_reduction`, `waiting_time_gain`, `wait_reduction_fraction`, +1 more
 - [Did-Not-Attend (DNA) Rate](src/did_not_attend_rate.rs): `dna_rate_percent`, `recovered_slots`, `value_of_reduction`, `service_cost`, `return_ratio`, `relative_reduction`
 - [Emergency Attendance Avoidance](src/emergency_attendance_avoidance.rs): `avoided_events`, `gross_saving`, `gross_saving_attendances_and_admissions`, `net_saving`

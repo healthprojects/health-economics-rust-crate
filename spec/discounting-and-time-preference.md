@@ -17,9 +17,15 @@ the module's rustdoc.
 
 ### `annuity_present_value(annual_benefit: f64, rate: f64, years: f64) -> f64`
 
-- Formula: `annual_benefit * (1.0 - (1.0 + rate).powf(-years)) / rate`, except when `rate == 0.0`, which returns the r→0 limit `annual_benefit * years` instead (since the closed form is 0/0 at `rate = 0`)
+- Formula: over the financial domain `rate > -1.0`, evaluates
+  `annual_benefit * -((-years * rate.ln_1p()).exp_m1()) / rate` (algebraically
+  identical to `annual_benefit * (1.0 - (1.0 + rate).powf(-years)) / rate`,
+  avoiding catastrophic cancellation when `|rate|` is very small), except
+  when `rate == 0.0`, which returns the `r → 0` limit `annual_benefit * years`.
+  For `rate <= -1.0` (outside the financial domain), IEEE-754 arithmetic
+  yields `±inf` or `NaN`.
 - Total function: never returns `None`.
-- Worked example: `annuity_present_value(100_000.0, NICE_REFERENCE_RATE, 5.0) ≈ 451_505.0`; `annuity_present_value(100_000.0, 0.0, 5.0) == 500_000.0`
+- Worked example: `annuity_present_value(100_000.0, NICE_REFERENCE_RATE, 5.0) ≈ 451_505.0`; `annuity_present_value(100_000.0, 0.0, 5.0) == 500_000.0`; `annuity_present_value(100.0, 1e-16, 1.0) ≈ 100.0`
 
 ### `delayed_present_value(undelayed_pv: f64, rate: f64, delay_years: f64) -> f64`
 

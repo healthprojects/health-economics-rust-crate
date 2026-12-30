@@ -1004,16 +1004,22 @@ fn cross_icer_nmb_boundary_equality_both_reject() {
     }
 }
 
-/// Known divergence: with ΔE < 0 the ICER sign flips and the two rules disagree —
-/// locking down why the equivalence is only claimed for ΔE > 0.
+/// `adopt_by_icer` and `adopt_by_nmb` agree for negative incremental effects too
+/// (sign-safe decision rule across all quadrants with ΔE ≠ 0).
 #[test]
-fn cross_icer_nmb_diverge_for_negative_effect() {
-    // Costs more AND harms: NMB correctly rejects, naive ICER rule "adopts".
-    let dc = 100.0;
-    let de = -0.05;
+fn cross_icer_and_nmb_agree_for_negative_effect() {
     let lambda = 20_000.0;
-    assert_eq!(adopt_by_icer(dc, de, lambda), Some(true)); // −2,000 < 20,000
-    assert!(!adopt_by_nmb(lambda, de, dc)); // −1,000 − 100 < 0
+    // Costs more AND harms: both rules reject.
+    assert_eq!(adopt_by_icer(100.0, -1.0, lambda), Some(false));
+    assert!(!adopt_by_nmb(lambda, -1.0, 100.0));
+
+    // Saves £30k for 1 QALY lost at λ = £20k: NMB = +£10k, both rules adopt.
+    assert_eq!(adopt_by_icer(-30_000.0, -1.0, lambda), Some(true));
+    assert!(adopt_by_nmb(lambda, -1.0, -30_000.0));
+
+    // Exact indifference on the negative-effect side: both rules reject (strict).
+    assert_eq!(adopt_by_icer(-20_000.0, -1.0, lambda), Some(false));
+    assert!(!adopt_by_nmb(lambda, -1.0, -20_000.0));
 }
 
 /// ICER inverts NMB: NMB is zero exactly when ΔC = ICER × ΔE at λ = ICER.

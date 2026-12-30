@@ -150,12 +150,31 @@ themes `src/lib.rs`'s module index uses.
 
 ## Reading the result
 
-Every rate/ratio function that can have an undefined denominator returns
-`Option<f64>` — `None` means exactly one thing in this crate: the
-denominator argument was `0.0`. It is never an error condition to surface
-as a bug; treat it as "undefined for this input" and handle it accordingly
-(e.g. by omitting that row from a report rather than showing `0%` or
-`NaN`).
+Functions returning `Option<T>` use `None` for distinct, contract-specific
+reasons — **do not** assume every `None` means a zero denominator, and do not
+silently drop rows without checking why `None` was returned:
+
+- **Undefined ratio / zero denominator** (e.g. `number_needed_to_treat(0.0)`,
+  `icer(cost, 0.0)`, `incomplete_pathway_performance_percent(0.0, 0.0)`):
+  a rate or ratio is undefined for this input; report it as undefined rather
+  than showing `0%` or `NaN`.
+- **Empty data** (e.g. `mean(&[])`, `percentile(&[], 50.0)`,
+  `auroc(&[], &[0.1])`, `longest_stage(&[])`, `probability_cost_effective(&[], 20_000.0)`):
+  no observations were provided for at least one required input class.
+- **Invalid domain parameters** (e.g. `Lcg::gamma_mean_sd(0.0, 200_000.0)`,
+  `simulate_migration_net_benefits` with non-positive cost parameters,
+  `Eq5dProfile::new` with out-of-range level codes, `evsi_two_action_normal`
+  with non-positive `prior_sd`): caller inputs violate the mathematical
+  domain and should be reported as invalid parameters.
+- **Shape or dimension mismatch** (e.g. `markov_cohort_simulation::advance_cohort`
+  or `simulate_cohort` when the transition matrix is non-square or does not
+  match `state.len()`, or `ceac` when options have different draw counts):
+  this is a **malformed model input** that must be surfaced as an error, not
+  silently omitted from a report.
+
+Always check the function's contract in [`spec/`](../spec/README.md) or
+[`llms.json`](../llms.json) (`returns_none_when`) to see which condition
+applies.
 
 ```rust
 use health_economics::number_needed_to_treat::number_needed_to_treat;
@@ -167,22 +186,28 @@ match number_needed_to_treat(0.25) {
 ```
 
 The three `Money`-based modules instead return `Result<_, rusty_money::MoneyError>` —
-an error there means a real fallible condition (mismatched currencies, an
-empty input, arithmetic overflow), not "zero denominator." Don't conflate
-the two: an `Option::None` from most of this crate is a normal, expected
-outcome; an `Err` from the three `Money` modules is a genuine problem the
-caller should handle or propagate.
+an error there means a real fallible condition (mismatched currencies, empty
+or all-zero shares, sub-minor-unit fractional amounts in allocation, or
+arithmetic overflow).
 
 ## Before computing a metric
 
 - Check which count is the denominator — several modules have functions
-  that look similar but divide by different totals (e.g. in
+  that look similar but divide by different totals (for example, in
+  `referral_to_treatment`, use `incomplete_pathway_performance_percent` for
+  official NHS England 92% standard compliance rather than the descriptive
+  completed-pathway `rtt_performance_percent`; in
   `patient_reported_outcomes`, some functions divide by a cohort size and
-  others by a completer count; check the function's own `spec/` entry
-  rather than assuming).
-- This crate does not validate that a numerator is non-negative or `<=` its
-  denominator; it trusts the caller's counts. Validate upstream if the data
-  source might not guarantee that.
+  others by a completer count). Check the function's own `spec/` entry
+  rather than assuming.
+- For policy thresholds (such as NICE Technology Appraisals), note the date
+  and programme: historical examples in this crate use pre-April 2026
+  £20,000–£30,000/QALY assumptions, while NICE's April 2026 manual (PMG36)
+  discusses £25,000–£35,000/QALY with appraisal committee judgment.
+- Beyond each function's documented `None`/`Err` contract, this crate does
+  not validate that a numerator is non-negative or `<=` its denominator; it
+  trusts the caller's counts. Validate upstream if the data source might not
+  guarantee that.
 - For a money-flavored question (splitting a total exactly, summing many
   line items without drift, or comparing figures across currencies), use
   one of the three `Money`-based modules rather than plain `f64` — see

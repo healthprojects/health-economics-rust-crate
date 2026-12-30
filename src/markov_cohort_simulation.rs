@@ -19,9 +19,10 @@
 //! One cycle's QALYs:
 //!   cycle_qalys = sum_s state[s] * utility[s] * cycle_length_years
 //!
-//! Full simulation over `cycles` cycles, discounted at `discount_rate`:
-//!   total_discounted_cost  = sum_{t=0}^{cycles-1} cycle_cost(state_t)  / (1+discount_rate)^t
-//!   total_discounted_qalys = sum_{t=0}^{cycles-1} cycle_qalys(state_t) / (1+discount_rate)^t
+//! Full simulation over `cycles` cycles, discounted at annual `discount_rate`:
+//!   elapsed_years(t) = t * cycle_length_years   (start-of-cycle convention)
+//!   total_discounted_cost  = sum_{t=0}^{cycles-1} cycle_cost(state_t)  / (1+discount_rate)^elapsed_years(t)
+//!   total_discounted_qalys = sum_{t=0}^{cycles-1} cycle_qalys(state_t) / (1+discount_rate)^elapsed_years(t)
 //!   where state_0 = initial_distribution, state_{t+1} = advance_cohort(state_t, transition_matrix)
 //! ```
 //!
@@ -31,9 +32,9 @@
 //! or kills over years, and a single-period [`crate::cost_effectiveness_analysis`]
 //! cannot represent that. A Markov cohort model is how
 //! [`crate::health_technology_assessment`] bodies actually simulate a chronic
-//! condition — states such as Well, Progressed, and Dead, with annual
-//! transition probabilities calibrated from trial or registry data, run for
-//! enough cycles to cover a lifetime horizon, then
+//! condition — states such as Well, Progressed, and Dead, with transition
+//! probabilities calibrated from trial or registry data, run for enough
+//! cycles to cover a lifetime horizon, then
 //! [discounted][`crate::discounting_and_time_preference`] back to present
 //! value like any other multi-year stream.
 //!
@@ -43,7 +44,7 @@
 //! cycle and `Dead` is absorbing (its self-transition probability is 1.0).
 //! The cohort starts entirely `Well`, costs £1,000/cycle while `Well`
 //! (£0 once `Dead`), and gains 0.8 QALYs/year while `Well`. Simulated for 3
-//! annual cycles at a 3.5% discount rate:
+//! annual cycles at a 3.5% annual discount rate:
 //!
 //! ```
 //! use health_economics::markov_cohort_simulation::simulate_cohort;
@@ -93,6 +94,9 @@
 //!   actually progresses biases results; a `cycle_length_years` much longer
 //!   than the disease's real dynamics understates transitions that happen
 //!   mid-cycle.
+//! - **Mixing per-cycle and annual rates**: `transition_matrix` and
+//!   `cost_per_cycle` are supplied per cycle, whereas `discount_rate` is an
+//!   annual rate applied using elapsed time `t * cycle_length_years`.
 //! - **Forgetting an absorbing state's self-loop.** An absorbing state (such
 //!   as `Dead`) needs a self-transition probability of exactly 1.0 — omit it
 //!   and cohort mass vanishes from the model after one cycle in that state.
@@ -219,19 +223,32 @@ fn weighted_sum(weights: &[f64], values: &[f64]) -> f64 {
 }
 
 /// Runs a full multi-cycle Markov cohort simulation, discounting each
-/// cycle's cost and QALYs back to present value.
+/// cycle's cost and QALYs back to present value using elapsed time in years.
 ///
-/// Each cycle: the current state's cost and QALYs are computed (via
-/// [`cycle_cost`] and [`cycle_qalys`]), discounted by
-/// `1 / (1 + discount_rate)^t`, and added to the running totals; then the
-/// cohort is advanced (via [`advance_cohort`]) to the next cycle's state.
+/// Each cycle `t = 0..cycles`: the current state's cost and QALYs are
+/// computed (via [`cycle_cost`] and [`cycle_qalys`]), discounted at
+/// start-of-cycle elapsed time `t * cycle_length_years` by
+/// `1 / (1 + discount_rate)^(t * cycle_length_years)`, and added to the
+/// running totals; then the cohort is advanced (via [`advance_cohort`]) to
+/// the next cycle's state. State transitions and `cost_per_cycle` remain on
+/// the caller's per-cycle time basis.
+///
+/// # Migration note
+///
+/// Earlier versions raised `1 + discount_rate` to the raw cycle index `t`
+/// instead of `t * cycle_length_years`. Annual models
+/// (`cycle_length_years == 1.0`) are unaffected. Callers with non-annual
+/// cycles who previously worked around the bug by passing a per-cycle
+/// discount rate `r_cycle` should now pass the effective annual discount
+/// rate `(1.0 + r_cycle).powf(1.0 / cycle_length_years) - 1.0` (e.g. `0.035`
+/// directly for a 3.5% annual reference-case rate).
 ///
 /// # Arguments
 ///
 /// * `initial_distribution` — the cohort's starting distribution across
 ///   states (cycle `t = 0`).
 /// * `transition_matrix` — one row per state; row `i` gives the
-///   probabilities of moving from state `i` to every state `j`.
+///   probabilities of moving from state `i` to every state `j` in one cycle.
 /// * `cost_per_cycle` — the cost incurred per unit of cohort occupying each
 ///   state, for one cycle.
 /// * `utility` — the health-state utility (0-1 scale) of each state.
@@ -267,6 +284,21 @@ fn weighted_sum(weights: &[f64], values: &[f64]) -> f64 {
 /// .unwrap();
 /// assert!((cost - 2_625.708_884_688_091).abs() < 1e-6);
 /// assert!((qalys - 2.100_567_107_750_473_3).abs() < 1e-6);
+///
+/// // Half-year cycles with 21% annual discount rate: second cycle is at t = 0.5 years
+/// // (divisor = 1.21^0.5 = 1.1).
+/// let (half_cost, half_qalys) = simulate_cohort(
+///     &[1.0],
+///     &[vec![1.0]],
+///     &[100.0],
+///     &[1.0],
+///     0.5,
+///     2,
+///     0.21,
+/// )
+/// .unwrap();
+/// assert!((half_cost - 190.909_091).abs() < 1e-6);
+/// assert!((half_qalys - 0.954_545).abs() < 1e-6);
 /// ```
 #[must_use]
 pub fn simulate_cohort(
@@ -298,9 +330,10 @@ pub fn simulate_cohort(
         let qalys = weighted_sum(&state, utility) * cycle_length_years;
         // `cycles` is a small human-scale cycle count (single/double digits
         // to low hundreds for a lifetime horizon), well within f64's 52-bit
-        // mantissa.
+        // mantissa. Discount using elapsed time in years (start-of-cycle).
         #[allow(clippy::cast_precision_loss)]
-        let discount_factor = 1.0 / (1.0 + discount_rate).powf(t as f64);
+        let elapsed_years = t as f64 * cycle_length_years;
+        let discount_factor = 1.0 / (1.0 + discount_rate).powf(elapsed_years);
         total_discounted_cost += cost * discount_factor;
         total_discounted_qalys += qalys * discount_factor;
         state = advance_cohort_well_shaped(&state, transition_matrix);
@@ -413,6 +446,19 @@ mod tests {
             .is_none()
         );
 
+        assert!(
+            simulate_cohort(
+                &initial_distribution,
+                &transition_matrix,
+                &[1_000.0, 0.0],
+                &[0.8],
+                1.0,
+                3,
+                0.035
+            )
+            .is_none()
+        );
+
         let bad_matrix_count = vec![vec![1.0, 0.0]];
         assert!(
             simulate_cohort(
@@ -442,31 +488,43 @@ mod tests {
         );
     }
 
+    /// Independent derivation for sub-annual cycles: 1 absorbing state,
+    /// £100/cycle, utility 1.0, 2 half-year cycles, 21% annual rate.
+    /// Start-of-cycle times are 0.0 and 0.5 years, so the second divisor is
+    /// `1.21^0.5 = 1.1`, giving £190.909091 and 0.954545 QALYs.
     #[test]
-    fn simulate_cohort_scales_qalys_for_half_year_cycles() {
-        let (initial_distribution, transition_matrix, cost_per_cycle, utility) =
-            worked_example_inputs();
-        let (_, annual_qalys) = simulate_cohort(
-            &initial_distribution,
-            &transition_matrix,
-            &cost_per_cycle,
-            &utility,
-            1.0,
-            3,
-            0.035,
-        )
-        .unwrap();
-        let (_, half_year_qalys) = simulate_cohort(
-            &initial_distribution,
-            &transition_matrix,
-            &cost_per_cycle,
-            &utility,
-            0.5,
-            3,
-            0.035,
-        )
-        .unwrap();
-        assert!((half_year_qalys - annual_qalys * 0.5).abs() < TOL);
+    fn half_year_cycles_discount_by_elapsed_years() {
+        let (cost, qalys) =
+            simulate_cohort(&[1.0], &[vec![1.0]], &[100.0], &[1.0], 0.5, 2, 0.21).unwrap();
+        let expected_cost = 100.0 + 100.0 / 1.1;
+        let expected_qalys = 0.5 + 0.5 / 1.1;
+        assert!((cost - expected_cost).abs() < 1e-9, "got {cost}");
+        assert!((qalys - expected_qalys).abs() < 1e-9, "got {qalys}");
+        assert!((cost - 190.909_091).abs() < TOL);
+        assert!((qalys - 0.954_545).abs() < TOL);
+
+        // Zero discount in the same half-year fixture gives exact undiscounted totals.
+        let (undisc_cost, undisc_qalys) =
+            simulate_cohort(&[1.0], &[vec![1.0]], &[100.0], &[1.0], 0.5, 2, 0.0).unwrap();
+        assert!((undisc_cost - 200.0).abs() < 1e-9);
+        assert!((undisc_qalys - 1.0).abs() < 1e-9);
+    }
+
+    /// Quarterly cycles at 16% annual rate (1.16^0.25 per step) match a direct
+    /// sum over elapsed years 0.0, 0.25, 0.5, 0.75.
+    #[test]
+    fn quarterly_cycles_match_direct_elapsed_year_sum() {
+        let rate = 0.16_f64;
+        let (cost, qalys) =
+            simulate_cohort(&[1.0], &[vec![1.0]], &[250.0], &[0.8], 0.25, 4, rate).unwrap();
+        let expected_cost: f64 = (0..4)
+            .map(|t| 250.0 / (1.0 + rate).powf(f64::from(t) * 0.25))
+            .sum();
+        let expected_qalys: f64 = (0..4)
+            .map(|t| 0.2 / (1.0 + rate).powf(f64::from(t) * 0.25))
+            .sum();
+        assert!((cost - expected_cost).abs() < 1e-9);
+        assert!((qalys - expected_qalys).abs() < 1e-9);
     }
 
     #[test]

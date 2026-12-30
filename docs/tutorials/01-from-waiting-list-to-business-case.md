@@ -41,8 +41,11 @@ assert!((total - 50.0).abs() < 1e-9);
 
 ## Step 2 — Monetize at the threshold
 
-NICE values a QALY at £20,000–£30,000. That converts health gain into the
-same currency as your licence fee:
+Historically (pre-April 2026), NICE Technology Appraisals used a
+£20,000–£30,000/QALY standard range (updated to £25,000–£35,000/QALY from
+April 2026 under PMG36, applied with appraisal committee judgment). Using
+the historical £20,000–£30,000/QALY benchmark as an illustrative screen
+converts health gain into the same currency as your licence fee:
 
 ```rust
 use health_economics::quality_adjusted_life_year::monetized_value;

@@ -43,7 +43,11 @@ the module's rustdoc.
 
 ### `effective_threshold(threshold: f64, severity_weight: f64) -> f64`
 
-- Formula: `threshold × severity_weight`
+- Formula: `threshold × severity_weight` (under NICE's 2022 Technology
+  Appraisals severity modifier rules; scales historical pre-April 2026
+  £20k–£30k bands to £24k–£36k at ×1.2 and £34k–£51k at ×1.7, and April
+  2026 PMG36 £25k–£35k bands illustratively to £30k–£42k and £42.5k–£59.5k,
+  subject to appraisal committee judgment).
 - Total function: never returns `None`.
 - Worked example: `effective_threshold(20_000.0, 1.2) == 24_000.0`;
   `effective_threshold(30_000.0, 1.7) == 51_000.0`

@@ -2,9 +2,10 @@
 //!
 //! Referral to treatment is the elapsed time from a GP's referral to the
 //! start of consultant-led treatment. The NHS Constitution sets the
-//! standard: **92% of patients should start treatment within 18 weeks**. RTT
-//! is the single most politically visible operational metric in the English
-//! NHS.
+//! operational standard on **incomplete pathways** (patients still waiting
+//! at the reporting date): **at least 92% of incomplete pathways should
+//! have been waiting less than 18 weeks**. RTT is the single most
+//! politically visible operational metric in the English NHS.
 //!
 //! Every week a patient waits is health lost — the wait is spent in a worse
 //! health state — and often cost gained as conditions deteriorate.
@@ -12,15 +13,24 @@
 //! ## Formula
 //!
 //! ```text
-//! RTT performance = patients treated within 18 weeks / total treated × 100
+//! Official NHS RTT performance (incomplete pathways, 92% standard):
+//!   incomplete_pathway_performance = waiting_within_18_weeks / total_incomplete_pathways × 100
+//!
+//! Descriptive completed-pathway statistic (not the 92% standard denominator):
+//!   completed_pathway_performance  = treated_within_18_weeks / total_treated × 100
+//!
 //! Waiting-time health cost per patient = wait duration × (utility_treated − utility_waiting)
 //!
 //! Pathway view: RTT = Σ stage durations
 //! ```
 //!
 //! Legend:
-//! - `RTT performance` — percentage of treated patients who started within
-//!   18 weeks (standard: ≥ 92%).
+//! - `incomplete_pathway_performance` — percentage of patients still
+//!   waiting at the reporting date who have waited under 18 weeks (official
+//!   NHS England operational standard: ≥ 92%).
+//! - `completed_pathway_performance` — descriptive percentage of patients
+//!   who started treatment within 18 weeks during the period; cannot
+//!   establish 92% standard compliance because it omits the overdue backlog.
 //! - `wait duration` — time spent waiting, in years for QALY math.
 //! - `utility_waiting` / `utility_treated` — health-state quality weights
 //!   while waiting vs once treated (1 = perfect health).
@@ -45,21 +55,21 @@
 //!
 //! ```rust
 //! use health_economics::referral_to_treatment::{
-//!     meets_rtt_standard, monetized_value, qaly_gain_from_wait_reduction,
-//!     rtt_performance_percent,
+//!     incomplete_pathway_performance_percent, meets_rtt_standard, monetized_value,
+//!     qaly_gain_from_wait_reduction,
 //! };
 //!
 //! // QALY gain = 5,000 × (5/52) × (0.80 − 0.68) = 57.7 QALYs/year.
 //! let q = qaly_gain_from_wait_reduction(5_000.0, 5.0, 0.80, 0.68);
 //! assert!((q - 57.7).abs() < 0.05);
 //!
-//! // Monetized at £20,000–£30,000/QALY ≈ £1.15M–£1.73M/year of health value.
+//! // Monetized at historical pre-April 2026 illustrative £20k–£30k/QALY ≈ £1.15M–£1.73M/year.
 //! assert!((monetized_value(q, 20_000.0) - 1_150_000.0).abs() < 10_000.0);
 //! assert!((monetized_value(q, 30_000.0) - 1_730_000.0).abs() < 10_000.0);
 //!
-//! // And the trust moves from breaching to meeting the 18-week standard:
-//! // 4,600 of 5,000 treated within 18 weeks is exactly 92%.
-//! let p = rtt_performance_percent(4_600.0, 5_000.0).unwrap();
+//! // Official NHS 92% standard uses incomplete pathways (patients still waiting):
+//! // 4,600 of 5,000 incomplete pathways within 18 weeks is exactly 92%.
+//! let p = incomplete_pathway_performance_percent(4_600.0, 5_000.0).unwrap();
 //! assert_eq!(p, 92.0);
 //! assert!(meets_rtt_standard(p));
 //! ```
@@ -81,6 +91,12 @@
 //!
 //! ## Pitfalls
 //!
+//! - **Reporting completed-pathway percentages as 92% standard compliance**:
+//!   NHS England assesses the 92% operational standard against **incomplete
+//!   pathways** (patients still waiting at the reporting date). A service
+//!   can treat 95% of its completed patients within 18 weeks while 40% of
+//!   its outstanding waiting list is already overdue — always use
+//!   [`incomplete_pathway_performance_percent`] for compliance reporting.
 //! - **Improving a stage that isn't the constraint** — cutting
 //!   first-appointment waits while diagnostics queues grow just moves the
 //!   pool.
@@ -91,6 +107,9 @@
 //!
 //! ## Sources
 //!
+//! - NHS England, RTT Statistics User Guidance (incomplete-pathway 92%
+//!   operational standard definition).
+//!   <https://www.england.nhs.uk/statistics/statistical-work-areas/rtt-waiting-times/rtt-statistics-user-guidance/>
 //! - NHS England, RTT waiting times statistics.
 //!   <https://www.england.nhs.uk/statistics/statistical-work-areas/rtt-waiting-times/>
 //! - NHS England, elective care recovery plan.
@@ -98,20 +117,84 @@
 //!
 //! Topic doc: health-economics-metrics/topics/referral-to-treatment.md
 
-/// The NHS Constitution RTT standard: 92% of patients should start treatment within 18 weeks.
+/// The NHS Constitution RTT operational standard: at least 92% of patients
+/// on **incomplete pathways** (still waiting to start consultant-led
+/// treatment at the reporting date) should have been waiting less than
+/// 18 weeks.
 ///
-/// A percentage (92.0). Performance at or above this meets the standard.
+/// A percentage (`92.0`). Incomplete-pathway performance at or above this
+/// threshold meets the operational standard.
 pub const RTT_STANDARD_PERCENT: f64 = 92.0;
 
-/// RTT performance as a percentage.
+/// Official NHS England RTT performance on **incomplete pathways**
+/// (patients still waiting at the reporting date), as a percentage.
 ///
-/// Patients treated within 18 weeks ÷ total treated × 100.
+/// `waiting_within_18_weeks ÷ total_incomplete_pathways × 100`. This is the
+/// official reporting population for the NHS Constitution 92% operational
+/// standard ([`RTT_STANDARD_PERCENT`] / [`meets_rtt_standard`]). Do not
+/// substitute completed-pathway counts ([`rtt_performance_percent`]), which
+/// can mask an overdue waiting list.
+///
+/// # Arguments
+///
+/// * `waiting_within_18_weeks` — patients on incomplete pathways (still
+///   waiting at the reporting date) whose elapsed wait is under 18 weeks.
+/// * `total_incomplete_pathways` — total patients on incomplete pathways
+///   (still waiting at the reporting date).
+///
+/// # Returns
+///
+/// `Some(percentage)`, or `None` when `total_incomplete_pathways == 0.0`
+/// (no outstanding pathways, so the percentage is undefined).
+///
+/// # Examples
+///
+/// ```rust
+/// use health_economics::referral_to_treatment::{
+///     incomplete_pathway_performance_percent, meets_rtt_standard,
+/// };
+///
+/// // 4,600 of 5,000 incomplete pathways within 18 weeks → 92.0% (meets standard).
+/// let p = incomplete_pathway_performance_percent(4_600.0, 5_000.0).unwrap();
+/// assert_eq!(p, 92.0);
+/// assert!(meets_rtt_standard(p));
+///
+/// // 60 of 100 outstanding pathways within 18 weeks → 60.0% (fails standard).
+/// let backlog = incomplete_pathway_performance_percent(60.0, 100.0).unwrap();
+/// assert_eq!(backlog, 60.0);
+/// assert!(!meets_rtt_standard(backlog));
+///
+/// // Zero outstanding pathways: undefined.
+/// assert_eq!(incomplete_pathway_performance_percent(0.0, 0.0), None);
+/// ```
+#[must_use]
+pub fn incomplete_pathway_performance_percent(
+    waiting_within_18_weeks: f64,
+    total_incomplete_pathways: f64,
+) -> Option<f64> {
+    if total_incomplete_pathways == 0.0 {
+        None
+    } else {
+        Some(waiting_within_18_weeks / total_incomplete_pathways * 100.0)
+    }
+}
+
+/// Descriptive **completed-pathway** RTT percentage (patients who started
+/// treatment during the period within 18 weeks ÷ total treated × 100).
+///
+/// **Not the official NHS England 92% operational standard.** NHS England
+/// assesses 92% standard compliance against **incomplete pathways** (patients
+/// still waiting at the reporting date) — use
+/// [`incomplete_pathway_performance_percent`] before passing a figure to
+/// [`meets_rtt_standard`]. This function is retained for callers who
+/// specifically need the descriptive completed-pathway statistic.
 ///
 /// # Arguments
 ///
 /// * `treated_within_18_weeks` — patients who started treatment within 18
-///   weeks of referral.
-/// * `total_treated` — all patients who started treatment in the period.
+///   weeks of referral during the period.
+/// * `total_treated` — all patients who started treatment in the period
+///   (completed pathways).
 ///
 /// # Returns
 ///
@@ -123,8 +206,8 @@ pub const RTT_STANDARD_PERCENT: f64 = 92.0;
 /// ```rust
 /// use health_economics::referral_to_treatment::rtt_performance_percent;
 ///
-/// // 4,600 of 5,000 treated within 18 weeks → 92.0%.
-/// assert_eq!(rtt_performance_percent(4_600.0, 5_000.0), Some(92.0));
+/// // Descriptive completed-pathway statistic: 95 of 100 treated within 18 weeks → 95.0%.
+/// assert_eq!(rtt_performance_percent(95.0, 100.0), Some(95.0));
 ///
 /// // Nobody treated: undefined.
 /// assert_eq!(rtt_performance_percent(0.0, 0.0), None);
@@ -138,12 +221,18 @@ pub fn rtt_performance_percent(treated_within_18_weeks: f64, total_treated: f64)
     }
 }
 
-/// Whether an RTT performance percentage meets the 92% standard.
+/// Whether an **incomplete-pathway** RTT performance percentage meets the
+/// official NHS England 92% operational standard.
+///
+/// Supply the percentage computed by
+/// [`incomplete_pathway_performance_percent`] (patients still waiting at the
+/// reporting date), not the completed-pathway descriptive statistic from
+/// [`rtt_performance_percent`].
 ///
 /// # Arguments
 ///
-/// * `performance_percent` — RTT performance as a percentage (see
-///   [`rtt_performance_percent`]).
+/// * `performance_percent` — incomplete-pathway RTT performance as a
+///   percentage (see [`incomplete_pathway_performance_percent`]).
 ///
 /// # Returns
 ///
@@ -240,8 +329,9 @@ pub fn qaly_gain_from_wait_reduction(
 /// # Arguments
 ///
 /// * `qalys` — health gain in QALYs.
-/// * `threshold_per_qaly` — willingness-to-pay per QALY in £ (NICE:
-///   £20,000–£30,000).
+/// * `threshold_per_qaly` — willingness-to-pay per QALY in £ (e.g.
+///   pre-April 2026 NICE TA historical range £20,000–£30,000, or April 2026
+///   PMG36 range £25,000–£35,000).
 ///
 /// # Returns
 ///
@@ -252,7 +342,7 @@ pub fn qaly_gain_from_wait_reduction(
 /// ```rust
 /// use health_economics::referral_to_treatment::monetized_value;
 ///
-/// // 57.7 QALYs/year at £20k–£30k/QALY ≈ £1.15M–£1.73M/year.
+/// // 57.7 QALYs/year at historical £20k–£30k/QALY ≈ £1.15M–£1.73M/year.
 /// assert!((monetized_value(57.7, 20_000.0) - 1_154_000.0).abs() < 1e-6);
 /// assert!((monetized_value(57.7, 30_000.0) - 1_731_000.0).abs() < 1e-6);
 /// ```
@@ -331,15 +421,13 @@ mod tests {
     /// 0.80 treated vs 0.68 waiting: 5,000 × (5/52) × 0.12 = 57.7 QALYs/year.
     #[test]
     fn wait_reduction_yields_57_7_qalys_per_year() {
-        // Worked example: "QALY gain = 5,000 × (5/52) × (0.80 − 0.68) = 57.7 QALYs/year."
         let q = qaly_gain_from_wait_reduction(5_000.0, 5.0, 0.80, 0.68);
         assert!((q - 57.7).abs() < 0.05);
     }
 
-    /// Monetized at £20,000–£30,000/QALY ≈ £1.15M–£1.73M/year.
+    /// Monetized at historical £20,000–£30,000/QALY ≈ £1.15M–£1.73M/year.
     #[test]
     fn health_value_is_1_15m_to_1_73m_per_year() {
-        // Worked example: "Monetized at £20,000–£30,000/QALY ≈ £1.15M–£1.73M/year."
         let q = qaly_gain_from_wait_reduction(5_000.0, 5.0, 0.80, 0.68);
         let low = monetized_value(q, 20_000.0);
         let high = monetized_value(q, 30_000.0);
@@ -351,18 +439,30 @@ mod tests {
     /// (5/52) × 0.12 QALYs each.
     #[test]
     fn per_patient_waiting_cost_matches_cohort() {
-        // Doc math: "Waiting-time health cost per patient = wait duration ×
-        // (utility_treated − utility_waiting)."
         let per_patient = waiting_health_cost_qalys(5.0 / 52.0, 0.80, 0.68);
         let cohort = qaly_gain_from_wait_reduction(5_000.0, 5.0, 0.80, 0.68);
         assert!((per_patient * 5_000.0 - cohort).abs() < TOL);
     }
 
-    /// 4,600 of 5,000 treated within 18 weeks is exactly the 92% standard.
+    /// Audit acceptance fixture (NHS England RTT Statistics User Guidance):
+    /// 95/100 completed patients treated within 18w vs 60/100 incomplete
+    /// pathways waiting within 18w → official performance is 60% and fails
+    /// the 92% standard.
     #[test]
-    fn ninety_two_percent_meets_the_standard() {
-        // Doc standard: "92% of patients should start treatment within 18 weeks."
-        let p = rtt_performance_percent(4_600.0, 5_000.0).unwrap();
+    fn official_incomplete_pathway_performance_detects_overdue_backlog() {
+        let completed = rtt_performance_percent(95.0, 100.0).unwrap();
+        assert!((completed - 95.0).abs() < TOL);
+
+        let official = incomplete_pathway_performance_percent(60.0, 100.0).unwrap();
+        assert!((official - 60.0).abs() < TOL);
+        assert!(!meets_rtt_standard(official));
+    }
+
+    /// 4,600 of 5,000 incomplete pathways within 18 weeks is exactly the 92%
+    /// operational standard boundary.
+    #[test]
+    fn ninety_two_percent_incomplete_pathways_meets_the_standard() {
+        let p = incomplete_pathway_performance_percent(4_600.0, 5_000.0).unwrap();
         assert!((p - 92.0).abs() < TOL);
         assert!(meets_rtt_standard(p));
         assert!(!meets_rtt_standard(91.9));
@@ -372,17 +472,16 @@ mod tests {
     /// to improve.
     #[test]
     fn pathway_sums_and_longest_stage() {
-        // Doc math: "Pathway view: RTT = Σ stage durations ... improve the
-        // longest queue, not the busiest stage." (24 weeks matches the worked
-        // example's mean wait.)
-        let stages = [1.0, 6.0, 9.0, 2.0, 6.0]; // weeks per stage
+        let stages = [1.0, 6.0, 9.0, 2.0, 6.0];
         assert!((total_pathway_duration(&stages) - 24.0).abs() < TOL);
         assert!((longest_stage(&stages).unwrap() - 9.0).abs() < TOL);
     }
 
-    // Edge case: no treated patients leaves performance undefined.
+    // Edge cases: zero outstanding pathways or zero treated patients leave
+    // the respective percentages undefined.
     #[test]
-    fn zero_treated_has_no_defined_performance() {
+    fn zero_denominators_have_no_defined_performance() {
+        assert!(incomplete_pathway_performance_percent(0.0, 0.0).is_none());
         assert!(rtt_performance_percent(0.0, 0.0).is_none());
     }
 

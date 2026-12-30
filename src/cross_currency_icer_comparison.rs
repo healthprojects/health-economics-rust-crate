@@ -149,11 +149,16 @@ pub fn convert(
     rate.convert(&amount)
 }
 
-/// Reports whether an ICER (already converted into the threshold's
-/// currency) clears a willingness-to-pay threshold.
+/// Reports whether a `TradeOff`-quadrant ICER (already converted into the
+/// threshold's currency) clears a willingness-to-pay threshold.
 ///
-/// Returns `Ok(true)` (adopt) if `icer_in_threshold_currency` is strictly
-/// less than `threshold`, `Ok(false)` (reject) otherwise.
+/// **Applicable only in the `TradeOff` quadrant (`ΔC > 0, ΔE > 0`).**
+/// Because a precomputed ICER drops the signs of `ΔC` and `ΔE`, classify
+/// the quadrant first with
+/// [`crate::incremental_cost_effectiveness_ratio::classify_quadrant`] or
+/// evaluate sign-safe NMB when incremental cost or effect may be
+/// non-positive. Returns `Ok(true)` (adopt) if `icer_in_threshold_currency`
+/// is strictly less than `threshold`, `Ok(false)` (reject) otherwise.
 ///
 /// # Arguments
 ///

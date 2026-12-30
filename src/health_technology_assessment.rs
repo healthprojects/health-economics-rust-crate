@@ -15,32 +15,47 @@
 //!
 //! ```text
 //! ICER = ΔC / ΔE            (computed under the reference case)
-//! Adopt (routine commissioning) if ICER < threshold λ
+//! Illustrative TradeOff screen: ICER < threshold λ   (ΔC > 0, ΔE > 0 only)
 //! PSA: probability cost-effective = fraction of draws with NMB > 0 at λ
 //!
 //! ΔC  = incremental cost versus the reference-case comparator
 //! ΔE  = incremental effect (e.g. QALYs) versus that comparator
-//! λ   = willingness-to-pay threshold (e.g. NICE's £20,000–£30,000/QALY)
+//! λ   = willingness-to-pay threshold (dated by programme; e.g. NICE Technology
+//!       Appraisals: £20k–£30k/QALY pre-April 2026; £25k–£35k/QALY from April
+//!       2026 under PMG36, applied with committee judgment)
 //! NMB = net monetary benefit, ΔE × λ − ΔC
 //! ```
 //!
 //! ## Why it matters
 //!
 //! If you sell into a national health service, an HTA body may literally
-//! decide your market access — it is your real regulator-of-value. NICE
-//! (England) runs statutory appraisals under a defined reference case (QALYs
-//! from EQ-5D, NHS+PSS perspective, 3.5% discounting, PSA required) judged
-//! against £20k–£30k/QALY, with severity modifiers and up to £100k+ with
-//! weighting for highly specialised technologies. The US ICER institute
-//! publishes health-benefit price benchmarks at $100k–$150k per QALY/evLYG;
-//! Canada (CADTH → CDA-AMC) reviews at ≈CAD$50k/QALY and historically
-//! requested price cuts in ~95% of submissions.
+//! decide your market access — it is your real regulator-of-value. Dated
+//! programme benchmarks:
+//! - **NICE (England) Technology Appraisals (TA):** run statutory appraisals
+//!   under a defined reference case (QALYs from EQ-5D, NHS+PSS perspective,
+//!   3.5% discounting, PSA required). Historically (pre-April 2026) NICE
+//!   used a £20,000–£30,000/QALY standard range; from **April 2026**, NICE's
+//!   Health Technology Evaluations manual (PMG36, sections 6.3.4–6.3.9)
+//!   applies a **£25,000–£35,000/QALY** range for relevant technology
+//!   appraisals, with independent appraisal committee judgment about
+//!   uncertainty, severity modifiers (×1.2 / ×1.7), and commercial terms.
+//!   Other NICE programmes — such as **Highly Specialised Technologies
+//!   (HST)** (up to £100k+/QALY with QALY weighting) or medical technologies
+//!   and diagnostics — operate under distinct rules.
+//! - **ICER (US, 2023 framework):** publishes health-benefit price
+//!   benchmarks at $100k–$150k per QALY/evLYG.
+//! - **Canada (CADTH → CDA-AMC):** reviews at ≈CAD$50k/QALY and historically
+//!   requested price cuts in ~95% of submissions.
 //!
 //! ## Example
 //!
-//! A digital therapeutic submits to NICE-style evaluation: ΔC = +£450/patient,
-//! ΔE = +0.03 QALYs → ICER = £15,000/QALY, under the £20k threshold, with a
-//! conformant reference case and 71% probability cost-effective at £20k.
+//! An illustrative screening example using a historical pre-April 2026 NICE
+//! Technology Appraisal £20,000/QALY benchmark: a digital therapeutic has
+//! ΔC = +£450/patient, ΔE = +0.03 QALYs → ICER = £15,000/QALY, with a
+//! conformant reference-case checklist and 71% probability cost-effective at
+//! £20k. Real NICE commissioning decisions are made by an independent
+//! appraisal committee weighing clinical evidence, uncertainty, and policy
+//! modifiers, not by a three-boolean screening check alone.
 //!
 //! ```rust
 //! use health_economics::health_technology_assessment::{
@@ -48,9 +63,10 @@
 //!     recommend_routine_commissioning, ReferenceCaseChecklist,
 //! };
 //!
-//! // ΔC = +£450/patient, ΔE = +0.03 QALYs → ICER = £15,000/QALY.
+//! // ΔC = +£450/patient, ΔE = +0.03 QALYs → ICER = £15,000/QALY (TradeOff quadrant).
 //! let ratio = icer(450.0, 0.03).unwrap();
 //! assert!((ratio - 15_000.0).abs() < 1e-9);
+//! // Illustrative pre-April 2026 £20k/QALY screen (also clears April 2026 £25k–£35k).
 //! assert!(meets_threshold(ratio, 20_000.0));
 //!
 //! // PSA: 71 of 100 draws favorable at λ = £20k → 71% cost-effective.
@@ -59,7 +75,7 @@
 //! let p = probability_cost_effective(&draws, 20_000.0).unwrap();
 //! assert!((p - 0.71).abs() < 1e-9);
 //!
-//! // Reference-case checks all pass → routine commissioning recommended.
+//! // Illustrative screening rule: checklist passes and ICER < £20k.
 //! let checklist = ReferenceCaseChecklist {
 //!     utilities_from_mandated_instrument: true,
 //!     comparator_is_current_care_pathway: true,
@@ -137,17 +153,24 @@ pub fn icer(delta_cost: f64, delta_effect: f64) -> Option<f64> {
     }
 }
 
-/// Threshold decision: does the ICER clear the willingness-to-pay threshold?
+/// Illustrative threshold screen: does a `TradeOff`-quadrant ICER clear
+/// the willingness-to-pay threshold?
 ///
-/// Both arguments share the same units (currency per outcome unit, e.g.
-/// £/QALY). The comparison is strict: an ICER exactly equal to the threshold
-/// does not clear it.
+/// **Applicable only in the `TradeOff` quadrant (`ΔC > 0, ΔE > 0`).**
+/// Because a precomputed ratio drops the signs of ΔC and ΔE, check the
+/// quadrant with [`crate::incremental_cost_effectiveness_ratio::classify_quadrant`]
+/// or use sign-safe NMB (`ΔE × λ − ΔC > 0`) whenever incremental cost or
+/// effect may be non-positive. The comparison is strict: an ICER exactly
+/// equal to the threshold does not clear it. Real HTA decisions (e.g. NICE
+/// Technology Appraisals under PMG36) are made by independent committees
+/// weighing uncertainty rather than by a mechanical cutoff.
 ///
 /// # Arguments
 ///
-/// * `icer_value` — the computed ICER (e.g. £/QALY).
-/// * `threshold` — the willingness-to-pay threshold λ (e.g. NICE's
-///   £20,000–£30,000 per QALY).
+/// * `icer_value` — the computed ICER in the `TradeOff` quadrant (e.g. £/QALY).
+/// * `threshold` — the willingness-to-pay threshold λ (e.g. NICE TA
+///   £20,000–£30,000/QALY pre-April 2026; £25,000–£35,000/QALY from April
+///   2026 under PMG36).
 ///
 /// # Returns
 ///
@@ -158,7 +181,7 @@ pub fn icer(delta_cost: f64, delta_effect: f64) -> Option<f64> {
 /// ```rust
 /// use health_economics::health_technology_assessment::meets_threshold;
 ///
-/// // £15,000/QALY is under the £20k threshold.
+/// // £15,000/QALY clears an illustrative £20k screen.
 /// assert!(meets_threshold(15_000.0, 20_000.0));
 /// assert!(!meets_threshold(36_000.0, 20_000.0));
 /// ```
@@ -268,18 +291,24 @@ impl ReferenceCaseChecklist {
     }
 }
 
-/// Appraisal outcome: recommend routine commissioning only when the submission
-/// conforms to the reference case *and* its ICER clears the threshold.
+/// Illustrative screening rule: passes only when the three-item
+/// reference-case checklist passes *and* a `TradeOff`-quadrant ICER clears
+/// the threshold.
 ///
-/// A flattering ICER computed off the reference case (e.g. against a strawman
-/// comparator) is rejected regardless of its value — that is the point of a
-/// mandated method.
+/// This is a simplified screening check — not a model of a NICE appraisal
+/// committee outcome, which weighs clinical evidence, parameter and
+/// structural uncertainty, severity modifiers, programme-specific rules, and
+/// commercial arrangements. Its pedagogical purpose is showing that a
+/// flattering ICER computed off the reference case (e.g. against a strawman
+/// comparator) is rejected regardless of its value.
 ///
 /// # Arguments
 ///
-/// * `checklist` — the reference-case conformance checks for the submission.
-/// * `icer_value` — the ICER computed under the reference case (£/QALY).
-/// * `threshold` — the willingness-to-pay threshold λ (£/QALY).
+/// * `checklist` — the illustrative reference-case conformance checks for
+///   the submission.
+/// * `icer_value` — the `TradeOff`-quadrant ICER computed under the
+///   reference case (£/QALY).
+/// * `threshold` — the willingness-to-pay screening threshold λ (£/QALY).
 ///
 /// # Returns
 ///
@@ -297,7 +326,7 @@ impl ReferenceCaseChecklist {
 ///     comparator_is_current_care_pathway: true,
 ///     psa_reported: true,
 /// };
-/// // Reference-case ICER £15,000/QALY under the £20k threshold → recommended.
+/// // Illustrative pre-April 2026 £20k screen: passes.
 /// assert!(recommend_routine_commissioning(&checklist, 15_000.0, 20_000.0));
 ///
 /// // The sponsor's flattering £9,000/QALY against a strawman comparator is
