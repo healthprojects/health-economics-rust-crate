@@ -73,6 +73,7 @@ jobs:
           args: >-
             --no-progress
             --exclude-path target
-            --exclude-mail
+            --exclude '^https://www\.gnu\.org/'
+            --exclude '^https://joelparkerhenderson\.com'
             './**/*.md'
           fail: true

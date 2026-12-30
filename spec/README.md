@@ -106,7 +106,7 @@ rustdoc, not here, so that content is written once and doesn't drift.
 | [`wsjf-and-cd3.md`](wsjf-and-cd3.md) | [`src/wsjf_and_cd3.rs`](../src/wsjf_and_cd3.rs) |
 
 Each spec file's formula and worked-example numbers are themselves sourced
-from the [health-economics-metrics](https://github.com/healthprojects/health-economics-metrics)
+from the [health-economics-metrics](https://github.com/health-economics-metrics/health-economics-metrics)
 project's topic docs — see the `Upstream topic` line in each file.
 
 ## Change process

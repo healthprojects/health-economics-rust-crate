@@ -26,7 +26,7 @@
   ],
   "repository": "https://github.com/healthprojects/health-economics-rust-crate/",
   "license": "MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0",
-  "upstream_source": "https://github.com/healthprojects/health-economics-metrics",
+  "upstream_source": "https://github.com/health-economics-metrics/health-economics-metrics",
   "conventions": {
     "numeric_type": "f64 everywhere, except 3 modules using rusty_money::Money<'static, iso::Currency> for exact-decimal currency arithmetic",
     "fallible_return": "Option<T> where None is contract-specific (zero denominator, empty data, invalid domain parameter, or vector/matrix shape mismatch — check returns_none_when and spec/ rather than assuming a single cause); Result<_, MoneyError> for the 3 Money-based modules (mismatched currencies, empty/zero shares, fractional minor units, overflow)",

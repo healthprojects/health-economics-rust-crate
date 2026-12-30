@@ -4,7 +4,7 @@
 
 [![crates.io](https://img.shields.io/crates/v/health-economics.svg)](https://crates.io/crates/health-economics)
 [![downloads](https://img.shields.io/crates/d/health-economics.svg)](https://crates.io/crates/health-economics)
-[![GitHub stars](https://img.shields.io/github/stars/healthprojects/health-economics-rust-crate.svg?style=flat)](https://github.com/healthprojects/health-economics-rust-crate/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/healthprojects/health-economics-rust-crate.svg?style=flat)](https://github.com/healthprojects/health-economics-rust-crate)
 [![contributors](https://img.shields.io/github/contributors/healthprojects/health-economics-rust-crate.svg)](https://github.com/healthprojects/health-economics-rust-crate/graphs/contributors)
 [![CI](https://github.com/healthprojects/health-economics-rust-crate/actions/workflows/ci.yml/badge.svg)](https://github.com/healthprojects/health-economics-rust-crate/actions/workflows/ci.yml)
 [![coverage](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)](docs/project-metrics.md)

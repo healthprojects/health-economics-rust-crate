@@ -9,7 +9,7 @@
 > dependency).
 
 One module per metric topic, each mirroring a topic in the upstream
-[Health Economics Metrics](https://github.com/healthprojects/health-economics-metrics)
+[Health Economics Metrics](https://github.com/health-economics-metrics/health-economics-metrics)
 project: what the metric is, how it's calculated, why it matters, a worked
 example that runs as a doctest, the software engineering connection,
 common pitfalls, and further reading.
