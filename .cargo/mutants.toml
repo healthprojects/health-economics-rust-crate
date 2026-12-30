@@ -16,6 +16,20 @@ exclude_re = [
     "src/probabilistic_sensitivity_analysis.rs:311:23: replace < with == in Lcg::gamma",
     "src/probabilistic_sensitivity_analysis.rs:311:23: replace < with <= in Lcg::gamma",
     "src/probabilistic_sensitivity_analysis.rs:313:21: replace < with <= in Lcg::gamma",
+    # The rest make a rejection-sampling or frontier loop run for ever. The tests
+    # hang, which shows the change, but cargo-mutants then exits 3.
+    'src/dominance_and_efficiency_frontier\.rs:312:12: delete ! in efficiency_frontier',
+    'src/probabilistic_sensitivity_analysis\.rs:189:9: replace Lcg::next_uniform -> f64 with 1\.0',
+    'src/probabilistic_sensitivity_analysis\.rs:189:9: replace Lcg::next_uniform -> f64 with -1\.0',
+    'src/probabilistic_sensitivity_analysis\.rs:191:44: replace / with % in Lcg::next_uniform',
+    'src/probabilistic_sensitivity_analysis\.rs:191:44: replace / with \* in Lcg::next_uniform',
+    'src/probabilistic_sensitivity_analysis\.rs:191:30: replace >> with << in Lcg::next_uniform',
+    'src/probabilistic_sensitivity_analysis\.rs:191:52: replace << with >> in Lcg::next_uniform',
+    'src/probabilistic_sensitivity_analysis\.rs:254:22: replace - with \+ in Lcg::normal',
+    'src/probabilistic_sensitivity_analysis\.rs:254:22: replace - with / in Lcg::normal',
+    'src/probabilistic_sensitivity_analysis\.rs:258:23: replace \* with \+ in Lcg::normal',
+    'src/probabilistic_sensitivity_analysis\.rs:258:18: delete - in Lcg::normal',
+    'src/probabilistic_sensitivity_analysis\.rs:304:24: replace <= with > in Lcg::gamma',
 ]
 all_features = true
 profile = "mutants"

@@ -7,7 +7,7 @@ description: Use the `health-economics` Rust crate (91 modules of pure calculati
 
 `health-economics` (crates.io, version 1.0.x, edition 2024, MSRV 1.99) is a
 library of pure functions, one module per metric topic, mirroring the upstream
-[Health Economics Metrics](https://github.com/healthprojects/health-economics-metrics)
+[Health Economics Metrics](https://github.com/health-economics-metrics/health-economics-metrics)
 project. Almost everything is `f64` in and `f64` or `Option<f64>` out.
 Three modules use `rusty_money::Money` for exact decimal currency:
 `exact_cents_cost_allocation`, `currency_safe_cost_rollup`,

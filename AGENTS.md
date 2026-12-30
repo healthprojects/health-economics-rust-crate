@@ -18,7 +18,7 @@ analysis, budget impact, healthcare operations, digital health products, AI
 evaluation, and their software-engineering analogues (cost of delay, DORA,
 technical debt as principal-and-interest, and so on). One module per metric
 topic in `src/`, each mirroring a topic in the upstream [Health Economics
-Metrics](https://github.com/healthprojects/health-economics-metrics) project
+Metrics](https://github.com/health-economics-metrics/health-economics-metrics) project
 (see the `Topic doc:` line at the end of each module's rustdoc, and each
 metric's `Upstream topic` line under [`spec/`](spec/README.md)).
 
