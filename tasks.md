@@ -49,7 +49,7 @@ of the full 91-topic catalog.
   - Workflow actions are updated to current major releases (`actions/checkout@v7`,
     `actions/upload-artifact@v7`, `actions/configure-pages@v6`,
     `actions/deploy-pages@v5`, `actions/upload-pages-artifact@v5`,
-    `crate-ci/typos@v1.51.1`) and `pages.yml` permissions are scoped so `build`
+    `crate-ci/typos@v1.53.0`) and `pages.yml` permissions are scoped so `build`
     only holds `contents: read`.
   - Optionally pin third-party actions to reviewed 40-character commit SHAs
     with version comments and verify Dependabot continues proposing upgrades.
